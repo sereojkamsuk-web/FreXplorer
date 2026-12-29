@@ -148,11 +148,44 @@ struct HistoryView: View {
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.line))
     }
 
+    /// How much of the day the timeline shows, from 5 minutes to 24 hours.
+    private static let zoomSteps: [(Double, String)] = [(300, "5 m"), (3600, "1 h"), (21600, "6 h"), (86400, "24 h")]
+
+    /// "−  1 h  +" in one pill: minus shows more time, plus shows less.
+    private var zoomPill: some View {
+        let steps = HistoryView.zoomSteps
+        let index = steps.firstIndex { $0.0 == model.window } ?? 1
+        return HStack(spacing: 0) {
+            zoomButton("minus", "Show more time", enabled: index < steps.count - 1) { model.setWindow(steps[index + 1].0) }
+            Text(steps[index].1)
+                .font(.system(size: 12, weight: .bold).monospacedDigit())
+                .foregroundStyle(Theme.accent)
+                .frame(minWidth: 34)
+            zoomButton("plus", "Show less time", enabled: index > 0) { model.setWindow(steps[index - 1].0) }
+        }
+        .frame(height: 31)
+        .background(Theme.selected, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.accent, lineWidth: 1.5))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Timeline zoom, \(steps[index].1)")
+    }
+
+    private func zoomButton(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(enabled ? Theme.accent : Theme.muted.opacity(0.5))
+                .frame(width: 32, height: 31)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
     private var ranges: some View {
         HStack(spacing: 4) {
-            ForEach([(300.0, "5 m"), (3600.0, "1 h"), (21600.0, "6 h"), (86400.0, "24 h")], id: \.0) { value, title in
-                Pill(title: title, on: model.window == value, compact: true) { model.setWindow(value) }
-            }
+            zoomPill
             Spacer(minLength: 0)
             Pill(title: "LIVE ›", on: model.isLive, compact: true, scale: 1.2) { model.goLive() }
             Menu {
