@@ -133,10 +133,10 @@ struct HistoryView: View {
     private var ranges: some View {
         HStack(spacing: 4) {
             ForEach([(300.0, "5 m"), (3600.0, "1 h"), (21600.0, "6 h"), (86400.0, "24 h")], id: \.0) { value, title in
-                Pill(title: title, on: model.window == value) { model.setWindow(value) }
+                Pill(title: title, on: model.window == value, compact: true) { model.setWindow(value) }
             }
             Spacer(minLength: 0)
-            Pill(title: "LIVE ›", on: model.isLive) { model.goLive() }
+            Pill(title: "LIVE ›", on: model.isLive, compact: true) { model.goLive() }
             small("square.and.arrow.up", "Share clip") { Task { share = await model.export(client) } }
                 .disabled(model.busy)
             small("calendar", "Choose day") {
@@ -148,7 +148,11 @@ struct HistoryView: View {
 
     private func small(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).foregroundStyle(Theme.muted).frame(width: 32, height: 40)
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 24, height: 30)
+                .contentShape(Rectangle().inset(by: -5))
         }
         .accessibilityLabel(label)
     }

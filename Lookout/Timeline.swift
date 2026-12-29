@@ -61,11 +61,12 @@ struct Timeline: View {
         let low = model.center - model.window / 2
         let scale = size.width / model.window
         func x(_ t: Double) -> CGFloat { CGFloat((t - low) * scale) }
-        func capsule(_ a: Double, _ b: Double, y: CGFloat, height: CGFloat, color: Color, minimum: CGFloat) {
+        // Square pieces with small rounded corners.
+        func piece(_ a: Double, _ b: Double, y: CGFloat, height: CGFloat, color: Color, minimum: CGFloat) {
             let left = x(a), right = x(b)
             guard right > 0, left < size.width else { return }
             let rect = CGRect(x: left, y: y, width: max(minimum, right - left), height: height)
-            context.fill(Path(roundedRect: rect, cornerRadius: min(height, rect.width) / 2), with: .color(color))
+            context.fill(Path(roundedRect: rect, cornerRadius: min(3, height / 2, rect.width / 2)), with: .color(color))
         }
         // Neighbouring segments are joined so long ranges stay quick to draw.
         func runs(_ list: [Segment]) -> [(Double, Double)] {
@@ -82,24 +83,24 @@ struct Timeline: View {
 
         let top: CGFloat = 4, upper: CGFloat = 25, lane: CGFloat = 33, laneHeight: CGFloat = 11
         for (a, b) in runs(model.segments) {
-            capsule(a, b, y: top, height: upper, color: Theme.footage, minimum: 2)
+            piece(a, b, y: top, height: upper, color: Theme.footage, minimum: 2)
         }
         for (a, b) in runs(model.segments.filter { ($0.motion ?? 0) > 0 }) {
-            capsule(a, b, y: top, height: upper, color: Theme.text, minimum: 2)
+            piece(a, b, y: top, height: upper, color: Theme.text, minimum: 2)
         }
-        capsule(low, min(low + model.window, model.now), y: lane, height: laneHeight, color: Theme.line, minimum: 0)
+        piece(low, min(low + model.window, model.now), y: lane, height: laneHeight, color: Theme.line, minimum: 0)
         for item in model.reviews where item.camera == model.camera {
-            capsule(item.start_time, item.end_time ?? model.now, y: lane, height: laneHeight, color: item.color, minimum: 6)
+            piece(item.start_time, item.end_time ?? model.now, y: lane, height: laneHeight, color: item.color, minimum: 6)
         }
 
         if let selection = model.selection {
             let left = x(selection.lowerBound), right = x(selection.upperBound)
-            let box = Path(roundedRect: CGRect(x: left, y: 2, width: max(2, right - left), height: size.height - 4), cornerRadius: 9)
+            let box = Path(roundedRect: CGRect(x: left, y: 2, width: max(2, right - left), height: size.height - 4), cornerRadius: 4)
             context.fill(box, with: .color(Theme.danger.opacity(0.3)))
             context.stroke(box, with: .color(Theme.danger), lineWidth: 2)
             for edge in [left, right] {
                 let handle = CGRect(x: edge - 5, y: 10, width: 10, height: 26)
-                context.fill(Path(roundedRect: handle, cornerRadius: 5), with: .color(Theme.danger))
+                context.fill(Path(roundedRect: handle, cornerRadius: 4), with: .color(Theme.danger))
             }
         } else {
             let middle = size.width / 2
