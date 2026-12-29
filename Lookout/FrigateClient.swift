@@ -103,18 +103,24 @@ final class FrigateClient: ObservableObject {
             base = url
             do {
                 if !username.isEmpty { try await login() }
-                var configRequest = URLRequest(url: try url("api/config"))
+                var configRequest = URLRequest(url: try self.url("api/config"))
                 configRequest.timeoutInterval = 6
                 let raw = try await send(configRequest)
                 let config = try JSONDecoder().decode(Config.self, from: raw)
                 self.config = (try? JSON(parsing: raw)) ?? .null
-                groups = self.config["camera_groups"].object
-                    .sorted { ($0.value["order"].double ?? 0, $0.key) < ($1.value["order"].double ?? 0, $1.key) }
-                    .map(\.key)
+                let groupTable: [String: JSON] = self.config["camera_groups"].object
+                func groupRank(_ name: String) -> Double { groupTable[name]?["order"].double ?? 0 }
+                groups = groupTable.keys.sorted { (a: String, b: String) -> Bool in
+                    let x = groupRank(a), y = groupRank(b)
+                    return x != y ? x < y : a < b
+                }
                 let enabled = config.cameras.filter { $0.value.enabled ?? true }
-                cameras = applySavedOrder(enabled.keys.sorted {
-                    (enabled[$0]?.ui?.order ?? 0, $0) < (enabled[$1]?.ui?.order ?? 0, $1)
-                })
+                func cameraRank(_ name: String) -> Int { enabled[name]?.ui?.order ?? 0 }
+                let byConfig: [String] = enabled.keys.sorted { (a: String, b: String) -> Bool in
+                    let x = cameraRank(a), y = cameraRank(b)
+                    return x != y ? x < y : a < b
+                }
+                cameras = applySavedOrder(byConfig)
                 streams = enabled.reduce(into: [:]) { result, entry in
                     let listed = (entry.value.live?.streams ?? [:]).sorted { $0.key < $1.key }
                         .map { LiveStream(label: $0.key, name: $0.value) }
