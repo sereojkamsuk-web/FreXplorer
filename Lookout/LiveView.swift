@@ -127,18 +127,6 @@ struct LiveView: View {
                 .accessibilityLabel("Stop recording")
             }
             streamMenu { Text(badge).font(.system(size: 12, weight: .bold)) }
-            Button {
-                muted.toggle()
-                live.setMuted(muted)
-            } label: { Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill") }
-            .disabled(!playing || live.soundUnavailable)
-            .accessibilityLabel(muted ? "Turn sound on" : "Mute")
-            Menu {
-                Button("Stream details", systemImage: "gauge.medium") { details = true }
-                Button("Picture in picture", systemImage: "pip.enter") { live.pictureInPicture() }
-                    .disabled(!playing)
-            } label: { Image(systemName: "info.circle") }
-            .accessibilityLabel("Stream details")
         }
     }
 
@@ -175,11 +163,17 @@ struct LiveView: View {
 
     /// One glass bar like the top bar's buttons: icons only, 44 points high.
     private var actions: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             barIcon(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
                 paused.toggle()
                 if paused { live.pause() } else { live.resume() }
             }
+            barIcon(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", muted ? "Turn sound on" : "Mute") {
+                muted.toggle()
+                live.setMuted(muted)
+            }
+            .disabled(!playing || live.soundUnavailable)
+            .opacity(!playing || live.soundUnavailable ? 0.45 : 1)
             barIcon("clock.arrow.circlepath", "History") { router.history(camera: camera) }
             barIcon("bell", "Alerts") { router.review(camera: camera) }
             Menu {
@@ -199,6 +193,12 @@ struct LiveView: View {
                 }
             } label: { barSymbol("ellipsis") }
             .accessibilityLabel("More")
+            Menu {
+                Button("Stream details", systemImage: "gauge.medium") { details = true }
+                Button("Picture in picture", systemImage: "pip.enter") { live.pictureInPicture() }
+                    .disabled(!playing)
+            } label: { barSymbol("info.circle") }
+            .accessibilityLabel("Stream details")
             barIcon("arrow.up.left.and.arrow.down.right", "Full screen") {
                 if playing { live.fullScreen() } else { stills = true }
             }
