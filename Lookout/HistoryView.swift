@@ -232,32 +232,32 @@ struct HistoryView: View {
                 } else {
                     model.togglePause()
                 }
-            } label: { Image(systemName: model.paused && !model.isLive ? "play.fill" : "pause.fill").font(.system(size: 22)) }
+            } label: { Image(systemName: model.paused && !model.isLive ? "play.fill" : "pause.fill").font(.system(size: 17.6)) }
             control("Forward 10 seconds") { Task { await model.skip(10, client) } } label: { Text("+10") }
             clipButton("Next clip", "forward.end") { Task { await model.clip(forward: true, client) } }
             control("Playback speed") { choosingSpeed.toggle() } label: { Text("\(Int(model.speed))×") }
         }
-        .frame(height: 44)
+        .frame(height: 35)
     }
 
     private func control<L: View>(_ name: String, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
         Button(action: action) {
-            label().font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.muted)
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            label().font(.system(size: 11.2, weight: .bold)).foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, minHeight: 35).contentShape(Rectangle())
         }
         .accessibilityLabel(name)
     }
 
     private func clipButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
-                Text(title).font(.system(size: 10, weight: .semibold))
+            VStack(spacing: 1.6) {
+                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                Text(title).font(.system(size: 8, weight: .semibold))
             }
             .foregroundStyle(Theme.text)
-            .frame(width: 58, height: 44)
-            .background(Theme.key, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line))
+            .frame(width: 46, height: 35)
+            .background(Theme.key, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
         }
     }
 
