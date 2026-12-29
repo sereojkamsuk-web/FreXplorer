@@ -14,6 +14,12 @@ jobs:
         run: |
           xcodebuild -project Lookout.xcodeproj -target Lookout -configuration Release \
             -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build
+      - name: Check the app icon is inside the app
+        run: |
+          APP=build/Release-iphoneos/Lookout.app
+          test -f "$APP/Assets.car"
+          ls "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP/Info.plist"
       - name: Package
         run: |
           mkdir Payload

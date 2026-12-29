@@ -6,8 +6,9 @@
   AA0000000000000000000002 = {isa = PBXGroup; children = (AA0000000000000000000003, AA0000000000000000000004); sourceTree = "<group>"; };
   AA0000000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = Lookout; sourceTree = "<group>"; };
   AA0000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Lookout.app; sourceTree = BUILT_PRODUCTS_DIR; };
-  AA0000000000000000000005 = {isa = PBXNativeTarget; name = Lookout; productName = Lookout; productReference = AA0000000000000000000004; productType = "com.apple.product-type.application"; buildConfigurationList = AA0000000000000000000009; buildPhases = (AA000000000000000000000C); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (AA0000000000000000000003); };
+  AA0000000000000000000005 = {isa = PBXNativeTarget; name = Lookout; productName = Lookout; productReference = AA0000000000000000000004; productType = "com.apple.product-type.application"; buildConfigurationList = AA0000000000000000000009; buildPhases = (AA000000000000000000000C, AA000000000000000000000D); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (AA0000000000000000000003); };
   AA000000000000000000000C = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  AA000000000000000000000D = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   AA0000000000000000000006 = {isa = XCConfigurationList; buildConfigurations = (AA0000000000000000000007, AA0000000000000000000008); defaultConfigurationName = Release; };
   AA0000000000000000000007 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; }; };
   AA0000000000000000000008 = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; }; };
