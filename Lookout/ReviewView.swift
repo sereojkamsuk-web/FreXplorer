@@ -63,6 +63,18 @@ struct ReviewView: View {
                     if severity != "motion" && !items.isEmpty {
                         Button(picking ? "Done" : "Select") { picking.toggle(); picked = [] }
                     }
+                    if severity != "motion" {
+                        // Two-tone pill: what it is, then whether it's on.
+                        Button { showReviewed.toggle() } label: {
+                            HStack(spacing: 6) {
+                                Text("Show reviewed").foregroundStyle(Theme.text)
+                                Text(showReviewed ? "On" : "Off").foregroundStyle(showReviewed ? Theme.accent : Theme.muted)
+                            }
+                            .font(.system(size: 15, weight: .medium))
+                            .fixedSize()
+                        }
+                        .accessibilityLabel(showReviewed ? "Hide reviewed items" : "Show reviewed items")
+                    }
                     Button { choosingDay = true } label: { Image(systemName: "calendar") }
                         .accessibilityLabel("Choose day")
                 }
@@ -104,7 +116,6 @@ struct ReviewView: View {
                     } label: {
                         PillLabel(title: label.isEmpty ? "All objects" : label.pretty, on: !label.isEmpty)
                     }
-                    Pill(title: "Show reviewed", on: showReviewed) { showReviewed.toggle() }
                 }
                 Text(today ? "Last 24 hours" : day.formatted(.dateTime.day().month(.wide)))
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
