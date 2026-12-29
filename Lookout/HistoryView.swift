@@ -318,16 +318,16 @@ struct HistoryView: View {
     private var eventList: some View {
         VStack(spacing: 7) {
             // Half the size of the other pills, so the list gets the room.
-            HStack(spacing: 3) {
+            HStack(spacing: 3.6) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("ON THIS TIMELINE").font(.system(size: 6, weight: .bold)).lineLimit(1)
-                    Text("All cameras").font(.system(size: 5.5))
+                    Text("ON THIS TIMELINE").font(.system(size: 7.2, weight: .bold)).lineLimit(1)
+                    Text("All cameras").font(.system(size: 6.6))
                 }
                 .foregroundStyle(Theme.muted)
                 Spacer(minLength: 0)
-                Pill(title: "Alerts", on: filter == "alert", color: Theme.alert, dot: Theme.alert, compact: true, scale: 0.65) { filter = "alert" }
-                Pill(title: "Detections", on: filter == "detection", color: Theme.detection, dot: Theme.detection, compact: true, scale: 0.65) { filter = "detection" }
-                Pill(title: "All", on: filter == "all", compact: true, scale: 0.65) { filter = "all" }
+                Pill(title: "Alerts", on: filter == "alert", color: Theme.alert, dot: Theme.alert, compact: true, scale: 0.78) { filter = "alert" }
+                Pill(title: "Detections", on: filter == "detection", color: Theme.detection, dot: Theme.detection, compact: true, scale: 0.78) { filter = "detection" }
+                Pill(title: "All", on: filter == "all", compact: true, scale: 0.78) { filter = "all" }
             }
             .padding(.horizontal, 16)
             ScrollView {
