@@ -1,70 +1,37 @@
 import SwiftUI
-import AVFoundation
-
-/// go2rtc video when an address is set and it works, otherwise refreshing stills.
-@MainActor
-final class LiveModel: ObservableObject {
-    @Published var player: AVPlayer?
-    @Published var size = CGSize.zero
-    private var watcher: Task<Void, Never>?
-
-    func start(_ client: FrigateClient, stream: String, muted: Bool) {
-        stop()
-        guard let item = client.liveItem(stream: stream) else { return }
-        let new = AVPlayer(playerItem: item)
-        new.isMuted = muted
-        new.play()
-        player = new
-        watcher = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                if Task.isCancelled { return }
-                if item.status == .failed {
-                    self?.player = nil
-                    return
-                }
-                if item.presentationSize != .zero { self?.size = item.presentationSize }
-            }
-        }
-    }
-
-    func stop() {
-        watcher?.cancel()
-        player?.pause()
-        player = nil
-        size = .zero
-    }
-}
 
 struct LiveView: View {
     @EnvironmentObject var client: FrigateClient
     @EnvironmentObject var router: Router
     @Environment(\.dismiss) private var dismiss
     let camera: String
-    @StateObject private var live = LiveModel()
-    @StateObject private var pip = PictureInPicture()
+    @StateObject private var live = WebLive()
     @State private var streamIndex = 0
     @State private var muted = true
     @State private var paused = false
     @State private var details = false
-    @State private var full = false
+    @State private var stills = false
 
     private var streams: [LiveStream] {
         client.streams[camera] ?? [LiveStream(label: "Main", name: camera)]
     }
     private var stream: LiveStream { streams[min(streamIndex, streams.count - 1)] }
+    private var playing: Bool { live.phase == .playing }
     private var badge: String {
-        if live.player == nil { return "Stills" }
-        return live.size.height > 0 ? "\(stream.label) \(Int(live.size.height))P" : stream.label
+        switch live.phase {
+        case .playing: return live.size.height > 0 ? "\(stream.label) \(Int(live.size.height))P" : stream.label
+        case .connecting: return stream.label
+        case .failed: return "Stills"
+        }
     }
 
     var body: some View {
         VStack(spacing: 18) {
             header
-            video.frame(height: 292).background(.black)
+            LiveVideo(live: live, camera: camera, paused: paused).frame(height: 292)
             actions
-            if live.player == nil {
-                Text("Showing still pictures. Add your go2rtc address (port 1984) in Settings for video, sound and picture in picture.")
+            if live.phase == .failed {
+                Text("Live video did not start, so still pictures are shown. Tap \(stream.label) and choose Reconnect to try again.")
                     .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
             }
@@ -73,17 +40,26 @@ struct LiveView: View {
         .background(Theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { restart() }
-        .onDisappear { if !full { live.stop() } }
+        .onDisappear { if !stills { live.stop() } }
         .onChange(of: streamIndex) { restart() }
         .alert("Stream details", isPresented: $details) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(live.player == nil
-                 ? "Still pictures from Frigate."
-                 : "\(stream.name) from go2rtc\n\(Int(live.size.width)) x \(Int(live.size.height))")
+            Text(detailText)
         }
-        .fullScreenCover(isPresented: $full) {
-            FullScreenVideo { picture(pip: nil) }
+        .fullScreenCover(isPresented: $stills) {
+            FullScreenVideo { Snapshot(camera: camera, interval: 0.5) }
+        }
+    }
+
+    private var detailText: String {
+        switch live.phase {
+        case .playing:
+            return "\(stream.name) · \(live.mode)\n\(Int(live.size.width)) × \(Int(live.size.height))\n\(live.codecs)"
+        case .connecting:
+            return "Connecting to \(stream.name)…"
+        case .failed:
+            return "Live video did not start (\(live.reason)). Showing still pictures from Frigate."
         }
     }
 
@@ -97,18 +73,19 @@ struct LiveView: View {
             icon("chevron.left", "Back") { dismiss() }
             VStack(alignment: .leading, spacing: 1) {
                 Text(camera.pretty).font(.system(size: 19, weight: .bold)).lineLimit(1)
-                Text(paused ? "paused" : "live").font(.system(size: 13)).foregroundStyle(Theme.live)
+                Text(paused ? "paused" : playing ? "live" : "connecting")
+                    .font(.system(size: 13)).foregroundStyle(playing && !paused ? Theme.live : Theme.muted)
             }
             Spacer(minLength: 4)
             streamMenu { PillLabel(title: badge, on: true) }
             icon(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", muted ? "Turn sound on" : "Mute") {
                 muted.toggle()
-                live.player?.isMuted = muted
+                live.setMuted(muted)
             }
-            .disabled(live.player == nil)
+            .disabled(!playing)
             icon("gauge.medium", "Stream details") { details = true }
-            icon("pip.enter", "Picture in picture") { pip.toggle() }
-                .disabled(live.player == nil)
+            icon("pip.enter", "Picture in picture") { live.pictureInPicture() }
+                .disabled(!playing)
         }
         .padding(.horizontal, 8)
     }
@@ -118,6 +95,8 @@ struct LiveView: View {
             ForEach(streams.indices, id: \.self) { index in
                 Button(streams[index].label) { streamIndex = index }
             }
+            Divider()
+            Button("Reconnect", systemImage: "arrow.clockwise") { restart() }
         } label: { label() }
     }
 
@@ -129,28 +108,20 @@ struct LiveView: View {
         .accessibilityLabel(label)
     }
 
-    private var video: some View { picture(pip: pip) }
-
-    @ViewBuilder private func picture(pip: PictureInPicture?) -> some View {
-        if let player = live.player {
-            PlayerView(player: player, pip: pip)
-        } else {
-            Snapshot(camera: camera, interval: 0.5, paused: paused)
-        }
-    }
-
     private var actions: some View {
         HStack(alignment: .top, spacing: 0) {
             round(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
                 paused.toggle()
-                if paused { live.player?.pause() } else if live.player != nil { restart() }
+                if paused { live.pause() } else { live.resume() }
             }
             streamMenu { RoundLabel(symbol: "square.stack", title: stream.label) }
                 .frame(maxWidth: .infinity)
             round("clock.arrow.circlepath", "History") { router.history(camera: camera) }
             round("bell", "Alerts") { router.review(camera: camera) }
             round("slider.horizontal.3", "Settings") { router.tab = .settings }
-            round("arrow.up.left.and.arrow.down.right", "Full screen") { full = true }
+            round("arrow.up.left.and.arrow.down.right", "Full screen") {
+                if playing { live.fullScreen() } else { stills = true }
+            }
         }
         .padding(.horizontal, 6)
     }

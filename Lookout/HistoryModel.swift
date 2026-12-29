@@ -124,8 +124,10 @@ final class HistoryModel: ObservableObject {
                 defer { offset += length }
                 return Piece(start: begin, length: length, offset: offset)
             }
+            let item = try await client.recordingItem(camera: cam, from: from, to: to)
+            if mine != generation { return }
             chunkEnd = to
-            player.replaceCurrentItem(with: try client.recordingItem(camera: cam, from: from, to: to))
+            player.replaceCurrentItem(with: item)
             applyRate()
         } catch {
             if mine == generation { message = error.localizedDescription }

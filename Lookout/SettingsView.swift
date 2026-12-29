@@ -122,7 +122,6 @@ struct ConnectionView: View {
             Section("Addresses") {
                 TextField("Home, e.g. http://192.168.1.10:5000", text: $client.homeURL)
                 TextField("Away (optional)", text: $client.awayURL)
-                TextField("go2rtc (optional), port 1984", text: $client.go2rtcURL)
             }
             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             Section("Login (leave empty for port 5000)") {

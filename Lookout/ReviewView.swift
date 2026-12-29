@@ -133,7 +133,7 @@ struct ReviewPlayer: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             let end = item.end_time ?? Date().timeIntervalSince1970
-            if let video = try? client.recordingItem(camera: item.camera, from: item.start_time - preroll, to: end + 5) {
+            if let video = try? await client.recordingItem(camera: item.camera, from: item.start_time - preroll, to: end + 5) {
                 player.replaceCurrentItem(with: video)
                 player.play()
                 try? await client.markReviewed(item.id)

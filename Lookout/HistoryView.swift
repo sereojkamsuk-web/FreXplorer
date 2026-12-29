@@ -5,7 +5,7 @@ struct HistoryView: View {
     @EnvironmentObject var client: FrigateClient
     @EnvironmentObject var router: Router
     @StateObject private var model = HistoryModel()
-    @StateObject private var live = LiveModel()
+    @StateObject private var live = WebLive()
     @State private var filter = "all"
     @State private var choosingDay = false
     @State private var choosingSpeed = false
@@ -105,10 +105,8 @@ struct HistoryView: View {
     @ViewBuilder private var video: some View {
         if !model.isLive {
             PlayerView(player: model.player)
-        } else if let player = live.player {
-            PlayerView(player: player)
         } else {
-            Snapshot(camera: model.camera, interval: 1)
+            LiveVideo(live: live, camera: model.camera)
         }
     }
 

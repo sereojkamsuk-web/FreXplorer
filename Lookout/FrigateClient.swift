@@ -62,7 +62,6 @@ struct FrigateError: LocalizedError {
 final class FrigateClient: ObservableObject {
     @Published var homeURL = UserDefaults.standard.string(forKey: "home") ?? ""
     @Published var awayURL = UserDefaults.standard.string(forKey: "away") ?? ""
-    @Published var go2rtcURL = UserDefaults.standard.string(forKey: "go2rtc") ?? ""
     @Published var username = UserDefaults.standard.string(forKey: "user") ?? ""
     @Published var password = Keychain.read()
     @Published var cameras: [String] = []
@@ -72,8 +71,10 @@ final class FrigateClient: ObservableObject {
     @Published var error: String?
 
     private(set) var base: URL?
+    private var relabel: [String: Bool] = [:]
+    lazy var proxy = VODProxy(session: session)
 
-    private let session: URLSession = {
+    let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 20
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -85,7 +86,6 @@ final class FrigateClient: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(homeURL, forKey: "home")
         defaults.set(awayURL, forKey: "away")
-        defaults.set(go2rtcURL, forKey: "go2rtc")
         defaults.set(username, forKey: "user")
         Keychain.save(password)
 
@@ -219,16 +219,31 @@ final class FrigateClient: ObservableObject {
         return AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies]))
     }
 
-    func recordingItem(camera: String, from: Double, to: Double) throws -> AVPlayerItem {
-        playerItem(try url("vod/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/index.m3u8"))
+    func recordingItem(camera: String, from: Double, to: Double) async throws -> AVPlayerItem {
+        let remote = try url("vod/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/index.m3u8")
+        if await needsRelabel(camera: camera, playlist: remote), let local = await proxy.localURL(for: remote) {
+            return AVPlayerItem(url: local)
+        }
+        return playerItem(remote)
     }
 
-    /// Optional low latency stream straight from go2rtc (port 1984).
-    func liveItem(stream: String) -> AVPlayerItem? {
-        guard var parts = URLComponents(string: go2rtcURL), parts.host != nil else { return nil }
-        parts.path = "/api/stream.m3u8"
-        parts.queryItems = [URLQueryItem(name: "src", value: stream), URLQueryItem(name: "mp4", value: nil)]
-        return parts.url.map { AVPlayerItem(url: $0) }
+    /// True when a camera records H.265 labelled 'hev1', which iPhone shows as a black picture.
+    /// Checked once per camera from the header of its recordings.
+    private func needsRelabel(camera: String, playlist: URL) async -> Bool {
+        if let known = relabel[camera] { return known }
+        guard let data = try? await send(URLRequest(url: playlist)) else { return false }
+        let text = String(decoding: data, as: UTF8.self)
+        guard let line = text.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix("#EXT-X-MAP:") }),
+              let open = line.range(of: "URI=\""),
+              let close = line[open.upperBound...].firstIndex(of: "\""),
+              let header = URL(string: String(line[open.upperBound..<close]), relativeTo: playlist)?.absoluteURL else {
+            relabel[camera] = false
+            return false
+        }
+        guard let head = try? await send(URLRequest(url: header)) else { return false }
+        let needed = HEVCLabel.relabelled(head) != nil
+        relabel[camera] = needed
+        return needed
     }
 
     func exportClip(camera: String, from: Double, to: Double) async throws -> URL {
@@ -236,7 +251,7 @@ final class FrigateClient: ObservableObject {
         request.timeoutInterval = 300
         let data = try await send(request)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(camera)-\(Int(from)).mp4")
-        try data.write(to: file, options: .atomic)
+        try (HEVCLabel.relabelled(data) ?? data).write(to: file, options: .atomic)
         return file
     }
 }

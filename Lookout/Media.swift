@@ -62,29 +62,8 @@ struct Thumbnail: View {
     }
 }
 
-/// Holds the picture in picture controller for whichever player layer is on screen.
-@MainActor
-final class PictureInPicture: ObservableObject {
-    private var controller: AVPictureInPictureController?
-
-    func attach(_ layer: AVPlayerLayer) {
-        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        controller = AVPictureInPictureController(playerLayer: layer)
-    }
-
-    func toggle() {
-        guard let controller else { return }
-        if controller.isPictureInPictureActive {
-            controller.stopPictureInPicture()
-        } else {
-            controller.startPictureInPicture()
-        }
-    }
-}
-
 struct PlayerView: UIViewRepresentable {
     let player: AVPlayer
-    var pip: PictureInPicture?
 
     final class Surface: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -96,7 +75,6 @@ struct PlayerView: UIViewRepresentable {
         view.backgroundColor = .black
         view.playerLayer.videoGravity = .resizeAspect
         view.playerLayer.player = player
-        pip?.attach(view.playerLayer)
         return view
     }
 
