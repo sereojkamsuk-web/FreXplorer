@@ -38,20 +38,23 @@ struct CamerasView: View {
             }
             .background(Theme.background.ignoresSafeArea())
             // Real bar buttons: on iOS 26 a hidden navigation bar still swallows taps at the top.
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(CompactTopBar(leading: {
-                Text("Cameras").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.text).fixedSize()
-            }, trailing: {
-                // 25% smaller than the system's bar buttons.
-                HStack(spacing: 0) {
-                    barButton(gridVideo ? "photo" : "play.rectangle", gridVideo ? "Show pictures" : "Show live video") { gridVideo.toggle() }
-                    barButton("arrow.up.arrow.down", "Change places") { ordering = true }
-                    barButton(singleColumn ? "square.grid.2x2" : "rectangle.grid.1x2", "Change layout") { singleColumn.toggle() }
+            .navigationTitle("Cameras")
+            // iOS's own big title, on the same line as the bar buttons: no empty row above it.
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { gridVideo.toggle() } label: {
+                        Image(systemName: gridVideo ? "photo" : "play.rectangle")
+                    }
+                    .accessibilityLabel(gridVideo ? "Show pictures" : "Show live video")
+                    Button { ordering = true } label: { Image(systemName: "arrow.up.arrow.down") }
+                        .accessibilityLabel("Change places")
+                    Button { singleColumn.toggle() } label: {
+                        Image(systemName: singleColumn ? "square.grid.2x2" : "rectangle.grid.1x2")
+                    }
+                    .accessibilityLabel("Change layout")
                 }
-                .padding(.horizontal, 4)
-                .modifier(GlassCapsule())
-            }))
+            }
             .sheet(isPresented: $ordering) { OrderSheet() }
             // Opened from an alert's "Watch live".
             .navigationDestination(item: $router.liveCamera) { LiveView(camera: $0) }
@@ -165,18 +168,6 @@ struct CamerasView: View {
                     .onChange(of: geo.size.width) { gridWidth = geo.size.width }
             })
         }
-    }
-
-    private func barButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 40, height: 32)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 
     @ViewBuilder private func tile(_ name: String, height: CGFloat?) -> some View {
