@@ -18,6 +18,8 @@ final class WebLive: NSObject, ObservableObject {
     /// Shown in Stream details when the app had to correct the camera's picture settings.
     @Published private(set) var note = ""
     let webView: WKWebView
+    /// Fill the frame (cropping the edges) instead of showing the whole picture, for grid tiles.
+    var fills = false
     private var generation = 0
     private weak var client: FrigateClient?
     private var stream = ""
@@ -63,7 +65,7 @@ final class WebLive: NSObject, ObservableObject {
         Task {
             await client.shareCookies(with: webView.configuration.websiteDataStore.httpCookieStore)
             guard mine == generation else { return }
-            webView.loadHTMLString(Self.page(mse: mse, rtc: rtc, muted: muted, sound: withSound), baseURL: base)
+            webView.loadHTMLString(Self.page(mse: mse, rtc: rtc, muted: muted, sound: withSound, fills: fills), baseURL: base)
         }
     }
 
@@ -118,12 +120,12 @@ final class WebLive: NSObject, ObservableObject {
         return String(String(decoding: data, as: UTF8.self).dropFirst().dropLast())
     }
 
-    private static func page(mse: String, rtc: String, muted: Bool, sound: Bool) -> String {
+    private static func page(mse: String, rtc: String, muted: Bool, sound: Bool, fills: Bool) -> String {
         """
         <!doctype html>
         <html><head>
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-        <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100%;height:100%;object-fit:contain;background:#000}</style>
+        <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100%;height:100%;object-fit:\(fills ? "cover" : "contain");background:#000}</style>
         </head><body>
         <video id="v" playsinline autoplay muted></video>
         <script>
@@ -517,6 +519,8 @@ struct WebVideoView: UIViewRepresentable {
         let holder = UIView()
         holder.backgroundColor = .black
         holder.clipsToBounds = true
+        // Taps go to the SwiftUI view around the video (opening a camera from the grid).
+        holder.isUserInteractionEnabled = false
         return holder
     }
 
@@ -534,12 +538,13 @@ struct LiveVideo: View {
     @ObservedObject var live: WebLive
     let camera: String
     var paused = false
+    var fill = false
 
     var body: some View {
         ZStack {
             WebVideoView(webView: live.webView)
             if live.phase != .playing {
-                Snapshot(camera: camera, interval: live.phase == .failed ? 0.5 : 2, paused: paused)
+                Snapshot(camera: camera, interval: live.phase == .failed ? 0.5 : 2, fill: fill, paused: paused)
                 if live.phase == .connecting { ProgressView().tint(.white) }
             }
         }

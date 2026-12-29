@@ -9,10 +9,11 @@ struct CamerasView: View {
     /// The desktop app's "Video" wall: live video in every tile instead of pictures.
     @AppStorage("gridVideo") private var gridVideo = false
     @AppStorage("group") private var group = ""
+    @State private var gridWidth: CGFloat = 0
 
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 10), count: singleColumn ? 1 : 2)
-    }
+    private let gap: CGFloat = 10       // between the two columns
+    private let rowGap: CGFloat = 14    // between tiles in a column
+    private let labelHeight: CGFloat = 40
 
     private var shown: [String] { client.members(of: client.groups.contains(group) ? group : "") }
 
@@ -28,10 +29,7 @@ struct CamerasView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if !client.groups.isEmpty { groupPicker }
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(shown, id: \.self) { cell($0) }
-                        if showBirdseye { birdseye }
-                    }
+                    tiles
                     recent
                 }
                 .padding(.horizontal, 16)
@@ -95,23 +93,98 @@ struct CamerasView: View {
         return ("\(item.title), \(ago)", false, false)
     }
 
-    private func cell(_ camera: String) -> some View {
+    private func cell(_ camera: String, height: CGFloat?) -> some View {
         let state = status(camera)
         return NavigationLink { LiveView(camera: camera) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                tilePicture(camera)
-                    .aspectRatio(16 / 10, contentMode: .fit)
+                sized(tilePicture(camera), height: height, ratio: singleColumn ? aspect(camera) : 16 / 10)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14)
                         .strokeBorder(state.trouble ? Theme.danger : state.active ? Theme.accent : Theme.line, lineWidth: 1.5))
                     .opacity(isOn(camera) ? 1 : 0.45)
-                Text(client.title(camera)).font(.system(size: 15, weight: .semibold))
-                Text(state.text).font(.system(size: 12))
-                    .foregroundStyle(state.trouble ? Theme.danger : state.active ? Theme.accent : Theme.muted).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(client.title(camera)).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    Text(state.text).font(.system(size: 12))
+                        .foregroundStyle(state.trouble ? Theme.danger : state.active ? Theme.accent : Theme.muted).lineLimit(1)
+                }
+                .frame(height: labelHeight, alignment: .topLeading)
             }
             .foregroundStyle(Theme.text)
+            // The whole tile opens the camera, also over live video.
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// A fixed height in the two-column grid, or the picture's own shape in one column.
+    @ViewBuilder private func sized<V: View>(_ view: V, height: CGFloat?, ratio: CGFloat) -> some View {
+        if let height {
+            view.frame(maxWidth: .infinity).frame(height: height)
+        } else {
+            view.aspectRatio(ratio, contentMode: .fit)
+        }
+    }
+
+    /// Width / height of what the camera sends (portrait doorbells are taller than wide).
+    private func aspect(_ camera: String) -> CGFloat {
+        let w = client.config["cameras"][camera]["detect"]["width"].double ?? 16
+        let h = client.config["cameras"][camera]["detect"]["height"].double ?? 10
+        return CGFloat(w / max(h, 1))
+    }
+
+    private func isTall(_ camera: String) -> Bool { aspect(camera) < 1 }
+
+    // MARK: Grid
+
+    /// Two columns where a portrait camera takes the room of two tiles; one column shows each camera's own shape.
+    @ViewBuilder private var tiles: some View {
+        let names = shown + (showBirdseye ? ["birdseye"] : [])
+        if singleColumn {
+            VStack(spacing: rowGap) {
+                ForEach(names, id: \.self) { tile($0, height: nil) }
+            }
+        } else {
+            let width = gridWidth > 0 ? gridWidth : 360
+            let picture = ((width - gap) / 2) * 10 / 16
+            let tall = picture * 2 + 4 + labelHeight + rowGap
+            let split = columnsFor(names)
+            HStack(alignment: .top, spacing: gap) {
+                VStack(spacing: rowGap) {
+                    ForEach(split.0, id: \.self) { tile($0, height: isTall($0) ? tall : picture) }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+                VStack(spacing: rowGap) {
+                    ForEach(split.1, id: \.self) { tile($0, height: isTall($0) ? tall : picture) }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { gridWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { gridWidth = geo.size.width }
+            })
+        }
+    }
+
+    @ViewBuilder private func tile(_ name: String, height: CGFloat?) -> some View {
+        if name == "birdseye" { birdseye(height: height) } else { cell(name, height: height) }
+    }
+
+    /// Each tile goes into the shorter column, keeping the camera order as far as possible.
+    private func columnsFor(_ names: [String]) -> ([String], [String]) {
+        var left: [String] = [], right: [String] = []
+        var leftSize = 0, rightSize = 0
+        for name in names {
+            let size = name != "birdseye" && isTall(name) ? 2 : 1
+            if leftSize <= rightSize {
+                left.append(name)
+                leftSize += size
+            } else {
+                right.append(name)
+                rightSize += size
+            }
+        }
+        return (left, right)
     }
 
     @ViewBuilder private func tilePicture(_ camera: String) -> some View {
@@ -122,20 +195,23 @@ struct CamerasView: View {
         }
     }
 
-    private var birdseye: some View {
+    private func birdseye(height: CGFloat?) -> some View {
         NavigationLink { LiveView(camera: "birdseye") } label: {
             VStack(alignment: .leading, spacing: 4) {
-                ZStack {
+                sized(ZStack {
                     Theme.card
                     Image(systemName: "square.grid.3x3.fill").font(.system(size: 30)).foregroundStyle(Theme.accent)
-                }
-                .aspectRatio(16 / 10, contentMode: .fit)
+                }, height: height, ratio: 16 / 10)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line, lineWidth: 1.5))
-                Text("Birdseye").font(.system(size: 15, weight: .semibold))
-                Text("All cameras in one picture").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Birdseye").font(.system(size: 15, weight: .semibold))
+                    Text("All cameras in one picture").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                }
+                .frame(height: labelHeight, alignment: .topLeading)
             }
             .foregroundStyle(Theme.text)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -215,9 +291,12 @@ struct GridLive: View {
     }
 
     var body: some View {
-        LiveVideo(live: live, camera: camera)
+        LiveVideo(live: live, camera: camera, fill: true)
             .allowsHitTesting(false)
-            .onAppear { live.start(client, stream: stream, muted: true) }
+            .onAppear {
+                live.fills = true
+                live.start(client, stream: stream, muted: true)
+            }
             .onDisappear { live.stop() }
     }
 }
