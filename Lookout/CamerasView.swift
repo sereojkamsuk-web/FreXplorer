@@ -3,6 +3,7 @@ import SwiftUI
 struct CamerasView: View {
     @EnvironmentObject var client: FrigateClient
     @EnvironmentObject var socket: FrigateSocket
+    @EnvironmentObject var router: Router
     @State private var items: [ReviewItem] = []
     @State private var ordering = false
     @AppStorage("singleColumn") private var singleColumn = false
@@ -54,6 +55,8 @@ struct CamerasView: View {
                 }
             }
             .sheet(isPresented: $ordering) { OrderSheet() }
+            // Opened from an alert's "Watch live".
+            .navigationDestination(item: $router.liveCamera) { LiveView(camera: $0) }
             .task(id: socket.reviewTick) {
                 while !Task.isCancelled {
                     let now = Date().timeIntervalSince1970

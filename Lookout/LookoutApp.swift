@@ -15,6 +15,7 @@ struct LookoutApp: App {
             RootView()
                 .environmentObject(client)
                 .environmentObject(router)
+                .onOpenURL { router.open($0) }
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }
@@ -43,6 +44,31 @@ final class Router: ObservableObject {
         var similar: String? = nil
     }
     @Published var objectsJump: ObjectsJump?
+    /// A camera whose live view should open on the Cameras tab.
+    @Published var liveCamera: String?
+
+    /// Links from alerts, such as frexplorer://live/doorbell or frexplorer://history/front?at=1767040200.
+    func open(_ url: URL) {
+        guard url.scheme?.lowercased() == "frexplorer" else { return }
+        let kind = (url.host ?? "").lowercased()
+        let camera = url.pathComponents.first { $0 != "/" } ?? ""
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let at = items.first { $0.name == "at" }?.value.flatMap(Double.init)
+        switch kind {
+        case "live" where !camera.isEmpty:
+            tab = .cameras
+            liveCamera = camera
+        case "history" where !camera.isEmpty:
+            history(camera: camera, at: at)
+        case "review":
+            reviewCamera = camera.isEmpty ? nil : camera
+            tab = .review
+        case "objects":
+            objects(camera: camera.isEmpty ? nil : camera)
+        default:
+            break
+        }
+    }
 
     func history(camera: String, at time: Double? = nil) {
         jump = Jump(camera: camera, time: time)
