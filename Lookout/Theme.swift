@@ -56,11 +56,13 @@ struct Pill: View {
     var dot: Color?
     /// Smaller pill (75% size), used in the History range row.
     var compact = false
+    /// Grows a compact pill, such as LIVE in History.
+    var scale: CGFloat = 1
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            PillLabel(title: title, on: on, color: color, dot: dot, compact: compact)
+            PillLabel(title: title, on: on, color: color, dot: dot, compact: compact, scale: scale)
                 // Keeps the small pill easy to tap.
                 .padding(.vertical, compact ? 6 : 0)
                 .contentShape(Rectangle())
@@ -75,15 +77,16 @@ struct PillLabel: View {
     var color = Theme.accent
     var dot: Color?
     var compact = false
+    var scale: CGFloat = 1
 
     var body: some View {
         HStack(spacing: compact ? 4 : 5) {
             if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
-            Text(title).font(.system(size: compact ? 10 : 13, weight: .semibold)).lineLimit(1).fixedSize()
+            Text(title).font(.system(size: compact ? 10 * scale : 13, weight: .semibold)).lineLimit(1).fixedSize()
         }
         .foregroundStyle(on ? color : Theme.muted)
-        .padding(.horizontal, compact ? 7.5 : 10)
-        .frame(minWidth: compact ? 30 : 40, minHeight: compact ? 26 : 34)
+        .padding(.horizontal, compact ? 7.5 * scale : 10)
+        .frame(minWidth: compact ? 30 * scale : 40, minHeight: compact ? 26 * scale : 34)
         .background(on ? color.opacity(0.16) : .clear, in: Capsule())
         .overlay(Capsule().strokeBorder(on ? color : Theme.line, lineWidth: 1.5))
         .contentShape(Capsule())

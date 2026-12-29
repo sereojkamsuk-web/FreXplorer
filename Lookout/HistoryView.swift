@@ -155,7 +155,7 @@ struct HistoryView: View {
                 Pill(title: title, on: model.window == value, compact: true) { model.setWindow(value) }
             }
             Spacer(minLength: 0)
-            Pill(title: "LIVE ›", on: model.isLive, compact: true) { model.goLive() }
+            Pill(title: "LIVE ›", on: model.isLive, compact: true, scale: 1.2) { model.goLive() }
             Menu {
                 Button("Share clip", systemImage: "square.and.arrow.up") { Task { share = await model.export(client) } }
                 Button("Export to Frigate", systemImage: "film") {
@@ -169,9 +169,9 @@ struct HistoryView: View {
                 }
             } label: {
                 Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 15.6, weight: .medium))
                     .foregroundStyle(Theme.muted)
-                    .frame(width: 24, height: 30)
+                    .frame(width: 29, height: 36)
                     .contentShape(Rectangle().inset(by: -5))
             }
             .accessibilityLabel("Share and more")
@@ -186,9 +186,9 @@ struct HistoryView: View {
     private func small(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 15.6, weight: .medium))
                 .foregroundStyle(Theme.muted)
-                .frame(width: 24, height: 30)
+                .frame(width: 29, height: 36)
                 .contentShape(Rectangle().inset(by: -5))
         }
         .accessibilityLabel(label)
