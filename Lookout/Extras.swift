@@ -371,3 +371,39 @@ struct DayPickerSheet: View {
         .presentationDetents([.large])
     }
 }
+
+// MARK: Compact top bar
+
+/// Title on the left and our own buttons on the right, in the system bar so taps work on iOS 26,
+/// without the system's large-title row or its glass around each item.
+struct CompactTopBar<Leading: View, Trailing: View>: ViewModifier {
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbar {
+                ToolbarItem(placement: .topBarLeading) { leading() }.sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .topBarTrailing) { trailing() }.sharedBackgroundVisibility(.hidden)
+            }
+        } else {
+            content.toolbar {
+                ToolbarItem(placement: .topBarLeading) { leading() }
+                ToolbarItem(placement: .topBarTrailing) { trailing() }
+            }
+        }
+    }
+}
+
+/// Liquid Glass capsule on iOS 26, the app's card colour before.
+struct GlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content
+                .background(Theme.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.line))
+        }
+    }
+}
