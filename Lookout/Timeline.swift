@@ -15,7 +15,7 @@ struct Timeline: View {
                     .onChanged { changed($0, width: geo.size.width) }
                     .onEnded { ended($0, width: geo.size.width) })
         }
-        .frame(height: 46)
+        .frame(height: 37)
         .accessibilityElement()
         .accessibilityLabel("Timeline at \(clock(model.center))")
         .accessibilityAdjustableAction { direction in
@@ -81,7 +81,7 @@ struct Timeline: View {
             return result
         }
 
-        let top: CGFloat = 4, upper: CGFloat = 25, lane: CGFloat = 33, laneHeight: CGFloat = 11
+        let top: CGFloat = 3, upper: CGFloat = 20, lane: CGFloat = 26, laneHeight: CGFloat = 9
         for (a, b) in runs(model.segments) {
             piece(a, b, y: top, height: upper, color: Theme.footage, minimum: 2)
         }
@@ -99,7 +99,7 @@ struct Timeline: View {
             context.fill(box, with: .color(Theme.danger.opacity(0.3)))
             context.stroke(box, with: .color(Theme.danger), lineWidth: 2)
             for edge in [left, right] {
-                let handle = CGRect(x: edge - 5, y: 10, width: 10, height: 26)
+                let handle = CGRect(x: edge - 4, y: 8, width: 8, height: 21)
                 context.fill(Path(roundedRect: handle, cornerRadius: 4), with: .color(Theme.danger))
             }
         } else {

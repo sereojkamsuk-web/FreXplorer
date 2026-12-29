@@ -23,7 +23,7 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 8) {
             header
-            video.frame(height: 220).background(.black)
+            video.frame(height: 300).background(.black)
             panel.padding(.horizontal, 8)
             eventList
         }
@@ -203,19 +203,19 @@ struct HistoryView: View {
                 if step < 2 { Spacer(minLength: 0) }
             }
         }
-        .font(.system(size: 11).monospacedDigit())
+        .font(.system(size: 8.8).monospacedDigit())
     }
 
     private var legend: some View {
         HStack(spacing: 14) {
             ForEach([("Footage", Theme.footage), ("Motion", Theme.text), ("Alerts", Theme.alert), ("Detections", Theme.detection)], id: \.0) { name, color in
                 HStack(spacing: 5) {
-                    Capsule().fill(color).frame(width: 14, height: 5)
+                    Capsule().fill(color).frame(width: 11, height: 4)
                     Text(name)
                 }
             }
         }
-        .font(.system(size: 11)).foregroundStyle(Theme.muted)
+        .font(.system(size: 8.8)).foregroundStyle(Theme.muted)
     }
 
     private var controls: some View {
