@@ -191,8 +191,8 @@ struct LiveView: View {
                     }
                     Button("Camera settings", systemImage: "slider.horizontal.3") { settingUp = true }
                 }
-            } label: { barSymbol("ellipsis") }
-            .accessibilityLabel("More")
+            } label: { barSymbol("slider.horizontal.3") }
+            .accessibilityLabel("Camera actions")
             Menu {
                 Button("Stream details", systemImage: "gauge.medium") { details = true }
                 Button("Picture in picture", systemImage: "pip.enter") { live.pictureInPicture() }
