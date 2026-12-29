@@ -371,3 +371,16 @@ struct DayPickerSheet: View {
         .presentationDetents([.large])
     }
 }
+
+// MARK: Top edge
+
+/// iOS 26's soft fade where content scrolls under the bar, instead of a hard edge with a line.
+struct SoftTopEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content
+        }
+    }
+}

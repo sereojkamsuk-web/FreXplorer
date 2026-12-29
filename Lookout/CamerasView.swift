@@ -36,6 +36,7 @@ struct CamerasView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
             }
+            .modifier(SoftTopEdge())
             .background(Theme.background.ignoresSafeArea())
             // Real bar buttons: on iOS 26 a hidden navigation bar still swallows taps at the top.
             .navigationTitle("Cameras")
