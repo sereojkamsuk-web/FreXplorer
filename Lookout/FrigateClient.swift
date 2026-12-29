@@ -175,6 +175,17 @@ final class FrigateClient: ObservableObject {
         return cameras.filter { listed.contains($0) }
     }
 
+    /// Back to the order set in the server's configuration.
+    func resetOrder() {
+        UserDefaults.standard.removeObject(forKey: "cameraOrder")
+        let table: [String: JSON] = config["cameras"].object
+        func rank(_ name: String) -> Double { table[name]?["ui"]["order"].double ?? 0 }
+        cameras = cameras.sorted { (a: String, b: String) -> Bool in
+            let x = rank(a), y = rank(b)
+            return x != y ? x < y : a < b
+        }
+    }
+
     func saveOrder(_ list: [String]) {
         cameras = list
         UserDefaults.standard.set(list, forKey: "cameraOrder")

@@ -186,6 +186,9 @@ struct OrderSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Back to the server's order") { client.resetOrder(); dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { client.saveOrder(list); dismiss() }
                 }
