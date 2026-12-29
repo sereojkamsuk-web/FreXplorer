@@ -21,7 +21,7 @@ struct LookoutApp: App {
     }
 }
 
-enum AppTab: Hashable { case cameras, review, history, more }
+enum AppTab: Hashable { case cameras, review, history, objects, more }
 
 /// Lets one screen send the user to another with a camera already chosen.
 @MainActor
@@ -35,6 +35,14 @@ final class Router: ObservableObject {
     @Published var tab = AppTab.cameras
     @Published var jump: Jump?
     @Published var reviewCamera: String?
+    /// Filter the Objects tab opens with.
+    struct ObjectsJump: Equatable {
+        let id = UUID()
+        var camera: String? = nil
+        var label: String? = nil
+        var similar: String? = nil
+    }
+    @Published var objectsJump: ObjectsJump?
 
     func history(camera: String, at time: Double? = nil) {
         jump = Jump(camera: camera, time: time)
@@ -44,6 +52,11 @@ final class Router: ObservableObject {
     func review(camera: String) {
         reviewCamera = camera
         tab = .review
+    }
+
+    func objects(camera: String? = nil, label: String? = nil, similar: String? = nil) {
+        objectsJump = ObjectsJump(camera: camera, label: label, similar: similar)
+        tab = .objects
     }
 }
 
@@ -61,6 +74,8 @@ struct RootView: View {
                     .tabItem { Label("Review", systemImage: "list.bullet.rectangle.fill") }.tag(AppTab.review)
                 HistoryView()
                     .tabItem { Label("History", systemImage: "film.fill") }.tag(AppTab.history)
+                ObjectsView()
+                    .tabItem { Label("Objects", systemImage: "magnifyingglass") }.tag(AppTab.objects)
                 MoreView()
                     .tabItem { Label("More", systemImage: "ellipsis.circle.fill") }.tag(AppTab.more)
             }

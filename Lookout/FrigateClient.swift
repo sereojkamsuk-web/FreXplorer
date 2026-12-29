@@ -73,6 +73,8 @@ final class FrigateClient: ObservableObject {
     @Published var config: JSON = .null
     /// Camera groups from the configuration, in their set order.
     @Published var groups: [String] = []
+    /// Object labels the server has seen.
+    @Published var labels: [String] = []
     let socket = FrigateSocket()
 
     private(set) var base: URL?
@@ -126,6 +128,7 @@ final class FrigateClient: ObservableObject {
                         .map { LiveStream(label: $0.key, name: $0.value) }
                     result[entry.key] = listed.isEmpty ? [LiveStream(label: "Main", name: entry.key)] : listed
                 }
+                labels = ((try? await json("api/labels")) ?? .null).strings.sorted()
                 let profile: Profile? = try? await get("api/profile")
                 isAdmin = profile?.role == "admin"
                 isConnected = true
@@ -147,6 +150,22 @@ final class FrigateClient: ObservableObject {
     func title(_ camera: String) -> String {
         if let name = config["cameras"][camera]["friendly_name"].string, !name.isEmpty { return name }
         return camera.pretty
+    }
+
+    /// A switch in the configuration, such as feature("semantic_search").
+    func feature(_ key: String) -> Bool { config[key]["enabled"].bool ?? false }
+
+    /// Zone names of a camera, in the configuration's order.
+    func zones(of camera: String) -> [String] { config["cameras"][camera]["zones"].object.keys.sorted() }
+
+    /// Saves a server file (picture or video) to a temporary file for sharing.
+    func download(_ path: String, query: [String: String] = [:], as name: String) async throws -> URL {
+        var request = URLRequest(url: try url(path, query))
+        request.timeoutInterval = 300
+        let data = try await send(request)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try (name.hasSuffix(".mp4") ? (HEVCLabel.relabelled(data) ?? data) : data).write(to: file, options: .atomic)
+        return file
     }
 
     /// Cameras of a group, in the app's camera order ("" means all cameras).

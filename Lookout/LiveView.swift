@@ -14,6 +14,14 @@ struct LiveView: View {
     @State private var recording: String?
     @State private var problem: String?
     @State private var moving = false
+    @State private var share: ShareFile?
+    @State private var settingUp = false
+    @State private var notice: String?
+    @EnvironmentObject var socket: FrigateSocket
+
+    private var cameraOn: Bool {
+        socket.states["\(camera)/enabled"] ?? (client.config["cameras"][camera]["enabled"].bool ?? true)
+    }
 
     /// Cameras set up with ONVIF can be moved from the app.
     private var canMove: Bool { !(client.config["cameras"][camera]["onvif"]["host"].string ?? "").isEmpty }
@@ -33,7 +41,6 @@ struct LiveView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            header
             LiveVideo(live: live, camera: camera, paused: paused).frame(height: 292)
             actions
             if live.phase == .failed {
@@ -44,7 +51,12 @@ struct LiveView: View {
             Spacer()
         }
         .background(Theme.background.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
+        // The system bar keeps these buttons tappable on iOS 26.
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { topBar }
+        .sheet(item: $share) { ShareSheet(url: $0.url) }
+        .navigationDestination(isPresented: $settingUp) { CameraSetupView(camera: camera) }
+        .notice($notice)
         .onAppear { restart() }
         .onDisappear { if !stills { live.stop() } }
         .onChange(of: streamIndex) { restart() }
@@ -99,33 +111,48 @@ struct LiveView: View {
         live.start(client, stream: stream.name, muted: muted)
     }
 
-    private var header: some View {
-        HStack(spacing: 4) {
-            icon("chevron.left", "Back") { dismiss() }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(camera == "birdseye" ? "Birdseye" : client.title(camera)).font(.system(size: 19, weight: .bold)).lineLimit(1)
+    @ToolbarContentBuilder private var topBar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            VStack(spacing: 0) {
+                Text(camera == "birdseye" ? "Birdseye" : client.title(camera)).font(.system(size: 16, weight: .bold)).lineLimit(1)
                 Text(paused ? "paused" : playing ? "live" : "connecting")
-                    .font(.system(size: 13)).foregroundStyle(playing && !paused ? Theme.live : Theme.muted)
+                    .font(.system(size: 11)).foregroundStyle(playing && !paused ? Theme.live : Theme.muted)
             }
-            Spacer(minLength: 4)
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
             if recording != nil {
                 Button { Task { await stopRecording() } } label: {
-                    PillLabel(title: "REC", on: true, color: Theme.danger, dot: Theme.danger)
+                    Image(systemName: "record.circle.fill").foregroundStyle(Theme.danger)
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("Stop recording")
             }
-            streamMenu { PillLabel(title: badge, on: true) }
-            icon(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", muted ? "Turn sound on" : "Mute") {
+            streamMenu { Text(badge).font(.system(size: 12, weight: .bold)) }
+            Button {
                 muted.toggle()
                 live.setMuted(muted)
-            }
+            } label: { Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill") }
             .disabled(!playing || live.soundUnavailable)
-            icon("gauge.medium", "Stream details") { details = true }
-            icon("pip.enter", "Picture in picture") { live.pictureInPicture() }
-                .disabled(!playing)
+            .accessibilityLabel(muted ? "Turn sound on" : "Mute")
+            Menu {
+                Button("Stream details", systemImage: "gauge.medium") { details = true }
+                Button("Picture in picture", systemImage: "pip.enter") { live.pictureInPicture() }
+                    .disabled(!playing)
+            } label: { Image(systemName: "info.circle") }
+            .accessibilityLabel("Stream details")
         }
-        .padding(.horizontal, 8)
+    }
+
+    private func savePicture() async {
+        do {
+            let name = "\(camera) \(isoDay(Date())) \(clock(Date().timeIntervalSince1970).replacingOccurrences(of: ":", with: "-")).jpg"
+            share = ShareFile(url: try await client.download("api/\(camera)/latest.jpg", query: ["quality": "95"], as: name))
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func setCameraOn(_ on: Bool) {
+        socket.assume("\(camera)/enabled", on)
+        socket.publish("\(camera)/enabled/set", on ? "ON" : "OFF")
+        notice = on ? "Camera turned on" : "Camera turned off"
     }
 
     private func streamMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
@@ -163,6 +190,14 @@ struct LiveView: View {
                     Button("Stop recording", systemImage: "stop.circle") { Task { await stopRecording() } }
                 }
                 if canMove { Button("Move camera", systemImage: "move.3d") { moving = true } }
+                Button("Save picture", systemImage: "camera") { Task { await savePicture() } }
+                Button("Objects seen here", systemImage: "magnifyingglass") { router.objects(camera: camera) }
+                if camera != "birdseye" {
+                    if client.isAdmin {
+                        Button(cameraOn ? "Turn camera off" : "Turn camera on", systemImage: "power") { setCameraOn(!cameraOn) }
+                    }
+                    Button("Camera settings", systemImage: "slider.horizontal.3") { settingUp = true }
+                }
             } label: { RoundLabel(symbol: "ellipsis", title: "More") }
                 .frame(maxWidth: .infinity)
             round("arrow.up.left.and.arrow.down.right", "Full screen") {

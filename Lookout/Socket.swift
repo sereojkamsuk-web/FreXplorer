@@ -3,6 +3,8 @@ import Foundation
 struct CameraActivity: Equatable {
     var motion = false
     var objects: [String] = []
+    /// Everything the server reports about each tracked object (score, area, ratio…).
+    var details: [JSON] = []
 }
 
 /// Frigate's live updates over /ws: what each camera sees now, server stats,
@@ -17,6 +19,10 @@ final class FrigateSocket: ObservableObject {
     @Published private(set) var reviewTick = 0
     @Published private(set) var jobs: JSON = .null
     @Published private(set) var linked = false
+
+    /// The socket's names for some features differ from the activity snapshot's.
+    static let names = ["recordings": "record", "ptz_autotracker": "autotracking",
+                        "review_alerts": "alerts", "review_detections": "detections"]
 
     private var task: URLSessionWebSocketTask?
     private var generation = 0
@@ -88,11 +94,19 @@ final class FrigateSocket: ObservableObject {
         switch topic {
         case "camera_activity":
             var next: [String: CameraActivity] = [:]
+            var flags = states
             for (camera, value) in inner.object {
+                // The snapshot also says which features are on (detect, record, alerts…).
+                for (feature, on) in value["config"].object {
+                    if let on = on.bool { flags["\(camera)/\(feature)"] = on }
+                }
+                let found: [JSON] = value["objects"].array
                 next[camera] = CameraActivity(motion: value["motion"].bool ?? false,
-                                              objects: value["objects"].array.compactMap { $0["label"].string })
+                                              objects: found.compactMap { $0["label"].string },
+                                              details: found)
             }
             activity = next
+            states = flags
         case "stats":
             stats = inner
         case "reviews":
@@ -102,7 +116,8 @@ final class FrigateSocket: ObservableObject {
         default:
             let parts = topic.split(separator: "/")
             if parts.count == 3, parts[2] == "state", let value = payload.string, value == "ON" || value == "OFF" {
-                states["\(parts[0])/\(parts[1])"] = value == "ON"
+                let feature = String(parts[1])
+                states["\(parts[0])/\(FrigateSocket.names[feature] ?? feature)"] = value == "ON"
             }
         }
     }

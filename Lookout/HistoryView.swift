@@ -11,6 +11,10 @@ struct HistoryView: View {
     @State private var choosingSpeed = false
     @State private var day = Date()
     @State private var share: ShareFile?
+    @State private var exporting: ExportPreset?
+    @State private var searching = false
+    @State private var recordedDays: Set<String> = []
+    @State private var notice: String?
     @State private var visible = false
 
     private let second = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -54,10 +58,25 @@ struct HistoryView: View {
         .sheet(isPresented: $choosingDay) { dayPicker }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
         .sheet(item: $model.plan) { DeleteSheet(plan: $0, model: model) }
+        .sheet(item: $exporting) { ExportSheet(preset: $0) }
+        .sheet(isPresented: $searching) {
+            NavigationStack {
+                MotionSearchView(camera: model.camera)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { searching = false } } }
+            }
+        }
+        .notice($notice)
+        .task(id: model.camera) {
+            guard !model.camera.isEmpty else { return }
+            let q = ["timezone": TimeZone.current.identifier, "cameras": model.camera]
+            let days = ((try? await client.json("api/recordings/summary", q)) ?? .null).object
+            recordedDays = Set(days.filter { $0.value.bool ?? true }.map(\.key))
+        }
     }
 
     private func follow(_ jump: Router.Jump) {
         router.jump = nil
+        searching = false
         model.show(camera: jump.camera)
         if let time = jump.time {
             Task { await model.play(at: time, client) }
@@ -137,8 +156,26 @@ struct HistoryView: View {
             }
             Spacer(minLength: 0)
             Pill(title: "LIVE ›", on: model.isLive, compact: true) { model.goLive() }
-            small("square.and.arrow.up", "Share clip") { Task { share = await model.export(client) } }
-                .disabled(model.busy)
+            Menu {
+                Button("Share clip", systemImage: "square.and.arrow.up") { Task { share = await model.export(client) } }
+                Button("Export to Frigate", systemImage: "film") {
+                    let (a, b) = model.exportRange()
+                    exporting = ExportPreset(camera: model.camera, from: a, to: b)
+                }
+                Button("Save picture", systemImage: "camera") { Task { await savePicture() } }
+                Button("Motion search", systemImage: "viewfinder") { searching = true }
+                if client.isAdmin {
+                    Button("Debug replay", systemImage: "arrow.counterclockwise") { Task { await replay() } }
+                }
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 24, height: 30)
+                    .contentShape(Rectangle().inset(by: -5))
+            }
+            .accessibilityLabel("Share and more")
+            .disabled(model.busy)
             small("calendar", "Choose day") {
                 day = Date(timeIntervalSince1970: model.center)
                 choosingDay = true
@@ -322,23 +359,49 @@ struct HistoryView: View {
 
     private var dayPicker: some View {
         NavigationStack {
-            DatePicker("Time", selection: $day, in: ...Date())
-                .datePickerStyle(.graphical)
-                .padding()
-                .navigationTitle("Go to")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingDay = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Show") {
-                            choosingDay = false
-                            model.selection = nil
-                            Task { await model.play(at: day.timeIntervalSince1970, client) }
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                MarkedCalendar(date: $day, marked: recordedDays)
+                DatePicker("Time", selection: $day, displayedComponents: .hourAndMinute)
+                    .padding(.horizontal, 16)
+                Note("Days with recordings have a dot.").padding(.horizontal, 16)
+                Spacer(minLength: 0)
+            }
+            .background(Theme.background)
+            .navigationTitle("Go to")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingDay = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Show") {
+                        choosingDay = false
+                        model.selection = nil
+                        let target = min(day.timeIntervalSince1970, Date().timeIntervalSince1970)
+                        Task { await model.play(at: target, client) }
                     }
                 }
+            }
         }
         .presentationDetents([.large])
+    }
+
+    private func savePicture() async {
+        let at = model.isLive ? Date().timeIntervalSince1970 : model.center
+        let name = "\(model.camera) \(isoDay(Date(timeIntervalSince1970: at))) \(clock(at).replacingOccurrences(of: ":", with: "-")).jpg"
+        do {
+            if model.isLive {
+                share = ShareFile(url: try await client.download("api/\(model.camera)/latest.jpg", query: ["quality": "95"], as: name))
+            } else {
+                share = ShareFile(url: try await client.download("api/\(model.camera)/recordings/\(String(format: "%.3f", at))/snapshot.jpg", as: name))
+            }
+        } catch { notice = error.localizedDescription }
+    }
+
+    private func replay() async {
+        let (a, b) = model.exportRange()
+        do {
+            try await client.call("POST", "api/debug_replay/start", ["camera": model.camera, "start_time": a, "end_time": b])
+            notice = "Replay started. Open More, Debug replay to watch it."
+        } catch { notice = error.localizedDescription }
     }
 }
 
@@ -376,11 +439,22 @@ struct DeleteSheet: View {
     @Environment(\.dismiss) private var dismiss
     let plan: DeletePlan
     let model: HistoryModel
+    @State private var also: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Delete recordings?").font(.system(size: 22, weight: .bold))
-            Text("\(plan.camera.pretty) only").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            Text(also.isEmpty ? "\(client.title(plan.camera)) only" : "\(client.title(plan.camera)) and \(also.count) more")
+                .font(.system(size: 14)).foregroundStyle(Theme.muted)
+            Menu {
+                ForEach(client.cameras.filter { $0 != plan.camera }, id: \.self) { cam in
+                    Button {
+                        if also.contains(cam) { also.remove(cam) } else { also.insert(cam) }
+                    } label: {
+                        Label(client.title(cam), systemImage: also.contains(cam) ? "checkmark.circle.fill" : "circle")
+                    }
+                }
+            } label: { PillLabel(title: "Also delete on other cameras", on: !also.isEmpty) }
             HStack(spacing: 8) {
                 box("Really removes from", plan.first)
                 box("Until", plan.last)
@@ -389,14 +463,14 @@ struct DeleteSheet: View {
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
             Text("This cannot be undone.").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.danger)
             big("Delete permanently", "trash", Theme.danger, Color(hex: 0x1C0606)) {
-                Task { await model.delete(plan, client) }
+                Task { await model.delete(plan, client, also: Array(also)) }
             }
             big("Cancel", "xmark", Theme.key, Theme.text) { dismiss() }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.card)
-        .presentationDetents([.height(430), .large])
+        .presentationDetents([.height(480), .large])
     }
 
     private func box(_ title: String, _ time: Double) -> some View {

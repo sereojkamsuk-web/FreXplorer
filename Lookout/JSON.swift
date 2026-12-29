@@ -1,7 +1,7 @@
 import Foundation
 
 /// Any JSON value. Frigate replies with many shapes, and most screens read only a few fields.
-enum JSON: Decodable, Equatable {
+enum JSON: Decodable, Hashable {
     case null
     case bool(Bool)
     case number(Double)

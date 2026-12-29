@@ -255,13 +255,16 @@ final class HistoryModel: ObservableObject {
         } catch { message = error.localizedDescription }
     }
 
-    func delete(_ plan: DeletePlan, _ client: FrigateClient) async {
+    func delete(_ plan: DeletePlan, _ client: FrigateClient, also: [String] = []) async {
         self.plan = nil
         busy = true
         defer { busy = false }
         stop()
         do {
-            let reply = try await client.deleteRecordings(camera: plan.camera, from: plan.from, to: plan.to)
+            var reply = try await client.deleteRecordings(camera: plan.camera, from: plan.from, to: plan.to)
+            for other in also where other != plan.camera {
+                reply = try await client.deleteRecordings(camera: other, from: plan.from, to: plan.to)
+            }
             selection = nil
             await load(client)
             message = reply

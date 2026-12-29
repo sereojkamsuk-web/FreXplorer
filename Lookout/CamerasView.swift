@@ -6,6 +6,8 @@ struct CamerasView: View {
     @State private var items: [ReviewItem] = []
     @State private var ordering = false
     @AppStorage("singleColumn") private var singleColumn = false
+    /// The desktop app's "Video" wall: live video in every tile instead of pictures.
+    @AppStorage("gridVideo") private var gridVideo = false
     @AppStorage("group") private var group = ""
 
     private var columns: [GridItem] {
@@ -25,7 +27,6 @@ struct CamerasView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    header
                     if !client.groups.isEmpty { groupPicker }
                     LazyVGrid(columns: columns, spacing: 14) {
                         ForEach(shown, id: \.self) { cell($0) }
@@ -37,7 +38,23 @@ struct CamerasView: View {
                 .padding(.bottom, 16)
             }
             .background(Theme.background.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
+            // Real bar buttons: on iOS 26 a hidden navigation bar still swallows taps at the top.
+            .navigationTitle("Cameras")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { gridVideo.toggle() } label: {
+                        Image(systemName: gridVideo ? "photo" : "play.rectangle")
+                    }
+                    .accessibilityLabel(gridVideo ? "Show pictures" : "Show live video")
+                    Button { ordering = true } label: { Image(systemName: "arrow.up.arrow.down") }
+                        .accessibilityLabel("Change places")
+                    Button { singleColumn.toggle() } label: {
+                        Image(systemName: singleColumn ? "square.grid.2x2" : "rectangle.grid.1x2")
+                    }
+                    .accessibilityLabel("Change layout")
+                }
+            }
             .sheet(isPresented: $ordering) { OrderSheet() }
             .task(id: socket.reviewTick) {
                 while !Task.isCancelled {
@@ -47,25 +64,6 @@ struct CamerasView: View {
                 }
             }
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("Cameras").font(.system(size: 28, weight: .bold))
-            Spacer()
-            circle("arrow.up.arrow.down", "Change places") { ordering = true }
-            circle(singleColumn ? "square.grid.2x2" : "rectangle.grid.1x2", "Change layout") { singleColumn.toggle() }
-        }
-    }
-
-    private func circle(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .foregroundStyle(Theme.accent)
-                .frame(width: 44, height: 44)
-                .background(Theme.card, in: Circle())
-        }
-        .accessibilityLabel(label)
     }
 
     private var groupPicker: some View {
@@ -101,7 +99,7 @@ struct CamerasView: View {
         let state = status(camera)
         return NavigationLink { LiveView(camera: camera) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Snapshot(camera: camera, fill: true)
+                tilePicture(camera)
                     .aspectRatio(16 / 10, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14)
@@ -114,6 +112,14 @@ struct CamerasView: View {
             .foregroundStyle(Theme.text)
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func tilePicture(_ camera: String) -> some View {
+        if gridVideo && isOn(camera) {
+            GridLive(camera: camera)
+        } else {
+            Snapshot(camera: camera, fill: true)
+        }
     }
 
     private var birdseye: some View {
@@ -186,5 +192,29 @@ struct OrderSheet: View {
             }
             .onAppear { list = client.cameras }
         }
+    }
+}
+
+
+/// Live video in a camera tile, on the camera's smallest stream, without sound.
+struct GridLive: View {
+    @EnvironmentObject var client: FrigateClient
+    let camera: String
+    @StateObject private var live = WebLive()
+
+    private var stream: String {
+        let list = client.streams[camera] ?? []
+        let small = list.first { item in
+            let name = item.label.lowercased()
+            return name.contains("sub") || name.contains("low") || name.contains("sd")
+        }
+        return (small ?? list.last)?.name ?? camera
+    }
+
+    var body: some View {
+        LiveVideo(live: live, camera: camera)
+            .allowsHitTesting(false)
+            .onAppear { live.start(client, stream: stream, muted: true) }
+            .onDisappear { live.stop() }
     }
 }
