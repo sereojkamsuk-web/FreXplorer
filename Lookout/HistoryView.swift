@@ -146,7 +146,6 @@ struct HistoryView: View {
         .padding(8)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.line))
-        .overlay(alignment: .bottom) { if choosingSpeed { speedMenu } }
     }
 
     private var ranges: some View {
@@ -235,7 +234,20 @@ struct HistoryView: View {
             } label: { Image(systemName: model.paused && !model.isLive ? "play.fill" : "pause.fill").font(.system(size: 17.6)) }
             control("Forward 10 seconds") { Task { await model.skip(10, client) } } label: { Text("+10") }
             clipButton("Next clip", "forward.end") { Task { await model.clip(forward: true, client) } }
-            control("Playback speed") { choosingSpeed.toggle() } label: { Text("\(Int(model.speed))×") }
+            // iOS's own menu, like the camera actions menu on the Live screen.
+            Menu {
+                Picker("Playback speed", selection: Binding(get: { Int(model.speed) }, set: { model.setSpeed(Float($0)) })) {
+                    ForEach([1, 2, 4, 8, 16], id: \.self) { value in
+                        Label("\(value)×", systemImage: value == 1 ? "play" : "forward").tag(value)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Text("\(Int(model.speed))×")
+                    .font(.system(size: 11.2, weight: .bold)).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 35).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Playback speed")
         }
         .frame(height: 35)
     }
