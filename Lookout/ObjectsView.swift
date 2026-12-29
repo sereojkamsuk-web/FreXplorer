@@ -84,8 +84,18 @@ struct ObjectsView: View {
         return Array(Set(cams.flatMap { client.zones(of: $0) })).sorted()
     }
 
+    /// True inside More, which already has its own navigation.
+    var embedded = false
+
     var body: some View {
-        NavigationStack {
+        if embedded {
+            content
+        } else {
+            NavigationStack { content }
+        }
+    }
+
+    private var content: some View {
             VStack(spacing: 10) {
                 if smart { searchField }
                 chips
@@ -141,7 +151,6 @@ struct ObjectsView: View {
             }
             .onAppear { takeJump() }
             .onChange(of: router.objectsJump) { takeJump() }
-        }
     }
 
     private func takeJump() {

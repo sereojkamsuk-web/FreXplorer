@@ -22,7 +22,7 @@ struct LookoutApp: App {
     }
 }
 
-enum AppTab: Hashable { case cameras, review, history, objects, more }
+enum AppTab: Hashable { case cameras, review, history, timeline, more }
 
 /// Lets one screen send the user to another with a camera already chosen.
 @MainActor
@@ -44,6 +44,8 @@ final class Router: ObservableObject {
         var similar: String? = nil
     }
     @Published var objectsJump: ObjectsJump?
+    /// Objects is a page in More; this opens it there.
+    @Published var showObjects = false
     /// A camera whose live view should open on the Cameras tab.
     @Published var liveCamera: String?
 
@@ -82,7 +84,8 @@ final class Router: ObservableObject {
 
     func objects(camera: String? = nil, label: String? = nil, similar: String? = nil) {
         objectsJump = ObjectsJump(camera: camera, label: label, similar: similar)
-        tab = .objects
+        tab = .more
+        showObjects = true
     }
 }
 
@@ -100,8 +103,8 @@ struct RootView: View {
                     .tabItem { Label("Review", systemImage: "list.bullet.rectangle.fill") }.tag(AppTab.review)
                 HistoryView()
                     .tabItem { Label("History", systemImage: "film.fill") }.tag(AppTab.history)
-                ObjectsView()
-                    .tabItem { Label("Objects", systemImage: "magnifyingglass") }.tag(AppTab.objects)
+                TimelineView()
+                    .tabItem { Label("Timeline", systemImage: "squares.below.rectangle") }.tag(AppTab.timeline)
                 MoreView()
                     .tabItem { Label("More", systemImage: "ellipsis.circle.fill") }.tag(AppTab.more)
             }

@@ -4,6 +4,7 @@ import SwiftUI
 struct MoreView: View {
     @EnvironmentObject var client: FrigateClient
     @EnvironmentObject var socket: FrigateSocket
+    @EnvironmentObject var router: Router
     @Environment(\.openURL) private var openURL
     @State private var confirm: Confirmation?
     @State private var notice: String?
@@ -21,6 +22,7 @@ struct MoreView: View {
                     }
                     .font(.system(size: 12))
                     MenuSection(title: "Home") {
+                        button("magnifyingglass", "Objects", "Everything the cameras saw, and search") { router.showObjects = true }
                         link("square.grid.2x2", "Overview", "Server and cameras at a glance") { OverviewView() }
                         link("film", "Exports", "Kept recordings and cases") { ExportsView() }
                         if client.isAdmin {
@@ -73,6 +75,8 @@ struct MoreView: View {
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("More")
             .navigationBarTitleDisplayMode(.large)
+            // Also opened from other screens, such as "Objects seen here" on a camera.
+            .navigationDestination(isPresented: $router.showObjects) { ObjectsView(embedded: true) }
             .sheet(isPresented: $changingPassword) { PasswordSheet(user: client.username, own: true) }
             .confirmation($confirm)
             .notice($notice)

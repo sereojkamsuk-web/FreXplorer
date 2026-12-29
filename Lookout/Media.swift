@@ -64,6 +64,8 @@ struct Thumbnail: View {
 
 struct PlayerView: UIViewRepresentable {
     let player: AVPlayer
+    /// Fills the frame (cropping the edges) instead of showing the whole picture.
+    var fill = false
 
     final class Surface: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -73,13 +75,17 @@ struct PlayerView: UIViewRepresentable {
     func makeUIView(context: Context) -> Surface {
         let view = Surface()
         view.backgroundColor = .black
-        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
         view.playerLayer.player = player
+        // Taps go to the SwiftUI view around it, such as a camera tile.
+        view.isUserInteractionEnabled = false
         return view
     }
 
     func updateUIView(_ view: Surface, context: Context) {
         if view.playerLayer.player !== player { view.playerLayer.player = player }
+        let gravity: AVLayerVideoGravity = fill ? .resizeAspectFill : .resizeAspect
+        if view.playerLayer.videoGravity != gravity { view.playerLayer.videoGravity = gravity }
     }
 }
 
