@@ -1,0 +1,225 @@
+import Foundation
+import AVFoundation
+import Security
+
+struct Segment: Decodable, Identifiable {
+    let id: String
+    let start_time: Double
+    let end_time: Double
+    let motion: Int?
+    let objects: Int?
+}
+
+struct ReviewItem: Decodable, Identifiable {
+    struct Detail: Decodable { let objects: [String]? }
+    let id: String
+    let camera: String
+    let start_time: Double
+    let end_time: Double?
+    let severity: String
+    let thumb_path: String?
+    var has_been_reviewed: Bool?
+    let data: Detail?
+}
+
+private struct Config: Decodable {
+    struct Camera: Decodable { let enabled: Bool? }
+    let cameras: [String: Camera]
+}
+
+private struct Profile: Decodable { let role: String? }
+private struct ServerReply: Decodable { let success: Bool?; let message: String? }
+
+struct FrigateError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+@MainActor
+final class FrigateClient: ObservableObject {
+    @Published var homeURL = UserDefaults.standard.string(forKey: "home") ?? ""
+    @Published var awayURL = UserDefaults.standard.string(forKey: "away") ?? ""
+    @Published var go2rtcURL = UserDefaults.standard.string(forKey: "go2rtc") ?? ""
+    @Published var username = UserDefaults.standard.string(forKey: "user") ?? ""
+    @Published var password = Keychain.read()
+    @Published var cameras: [String] = []
+    @Published var isConnected = false
+    @Published var isAdmin = false
+    @Published var error: String?
+
+    private(set) var base: URL?
+
+    private let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 20
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    func connect() async {
+        error = nil
+        let defaults = UserDefaults.standard
+        defaults.set(homeURL, forKey: "home")
+        defaults.set(awayURL, forKey: "away")
+        defaults.set(go2rtcURL, forKey: "go2rtc")
+        defaults.set(username, forKey: "user")
+        Keychain.save(password)
+
+        var last = "Enter a server address."
+        for text in [homeURL, awayURL] {
+            let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
+            guard !trimmed.isEmpty, let url = URL(string: trimmed), url.host != nil else { continue }
+            base = url
+            do {
+                if !username.isEmpty { try await login() }
+                let config: Config = try await get("api/config", timeout: 6)
+                cameras = config.cameras.filter { $0.value.enabled ?? true }.keys.sorted()
+                let profile: Profile? = try? await get("api/profile")
+                isAdmin = profile?.role == "admin"
+                isConnected = true
+                return
+            } catch {
+                last = error.localizedDescription
+            }
+        }
+        isConnected = false
+        error = last
+    }
+
+    func disconnect() {
+        session.configuration.httpCookieStorage?.cookies?.forEach {
+            session.configuration.httpCookieStorage?.deleteCookie($0)
+        }
+        isConnected = false
+        cameras = []
+    }
+
+    // MARK: Requests
+
+    func url(_ path: String, _ query: [String: String] = [:]) throws -> URL {
+        guard let base,
+              var parts = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        else { throw FrigateError(message: "Not connected.") }
+        if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        guard let url = parts.url else { throw FrigateError(message: "Bad address.") }
+        return url
+    }
+
+    private func login() async throws {
+        var request = URLRequest(url: try url("api/login"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 6
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "X-CSRF-TOKEN")
+        request.httpBody = try JSONEncoder().encode(["user": username, "password": password])
+        let (_, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // 404 means authentication is switched off on the server.
+        if code != 200 && code != 404 { throw FrigateError(message: "Login failed (\(code)).") }
+    }
+
+    func send(_ request: URLRequest, retry: Bool = true) async throws -> Data {
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401, retry, !username.isEmpty {
+            try await login()
+            return try await send(request, retry: false)
+        }
+        guard (200..<300).contains(code) else {
+            let reply = try? JSONDecoder().decode(ServerReply.self, from: data)
+            throw FrigateError(message: reply?.message ?? "Server error \(code).")
+        }
+        return data
+    }
+
+    func data(_ path: String, _ query: [String: String] = [:]) async throws -> Data {
+        try await send(URLRequest(url: try url(path, query)))
+    }
+
+    private func get<T: Decodable>(_ path: String, _ query: [String: String] = [:], timeout: TimeInterval = 20) async throws -> T {
+        var request = URLRequest(url: try url(path, query))
+        request.timeoutInterval = timeout
+        return try JSONDecoder().decode(T.self, from: try await send(request))
+    }
+
+    // MARK: Frigate API
+
+    func segments(camera: String, from: Double, to: Double) async throws -> [Segment] {
+        try await get("api/\(camera)/recordings", ["after": "\(from)", "before": "\(to)"])
+    }
+
+    /// Always names one camera: without `cameras` the server deletes from all of them.
+    func deleteRecordings(camera: String, from: Double, to: Double) async throws -> String {
+        guard cameras.contains(camera), from < to else { throw FrigateError(message: "Invalid selection.") }
+        var request = URLRequest(url: try url("api/recordings/start/\(from)/end/\(to)", ["cameras": camera]))
+        request.httpMethod = "DELETE"
+        request.setValue("1", forHTTPHeaderField: "X-CSRF-TOKEN")
+        let reply = try JSONDecoder().decode(ServerReply.self, from: try await send(request))
+        return reply.message ?? "Deleted."
+    }
+
+    func reviews(hours: Int) async throws -> [ReviewItem] {
+        let now = Date().timeIntervalSince1970
+        return try await get("api/review", ["after": "\(now - Double(hours) * 3600)", "before": "\(now)", "limit": "200"])
+    }
+
+    func markReviewed(_ id: String) async throws {
+        var request = URLRequest(url: try url("api/reviews/viewed"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "X-CSRF-TOKEN")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["ids": [id], "reviewed": true])
+        _ = try await send(request)
+    }
+
+    // MARK: Video
+
+    func playerItem(_ url: URL) -> AVPlayerItem {
+        let cookies = session.configuration.httpCookieStorage?.cookies(for: url) ?? []
+        return AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies]))
+    }
+
+    func recordingItem(camera: String, from: Double, to: Double) throws -> AVPlayerItem {
+        playerItem(try url("vod/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/index.m3u8"))
+    }
+
+    /// Optional low latency stream straight from go2rtc (port 1984).
+    func liveItem(camera: String) -> AVPlayerItem? {
+        guard var parts = URLComponents(string: go2rtcURL), parts.host != nil else { return nil }
+        parts.path = "/api/stream.m3u8"
+        parts.queryItems = [URLQueryItem(name: "src", value: camera), URLQueryItem(name: "mp4", value: nil)]
+        return parts.url.map { AVPlayerItem(url: $0) }
+    }
+
+    func exportClip(camera: String, from: Double, to: Double) async throws -> URL {
+        var request = URLRequest(url: try url("api/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/clip.mp4"))
+        request.timeoutInterval = 300
+        let data = try await send(request)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(camera)-\(Int(from)).mp4")
+        try data.write(to: file, options: .atomic)
+        return file
+    }
+}
+
+enum Keychain {
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "Lookout",
+         kSecAttrAccount as String: "frigate"]
+    }
+
+    static func save(_ value: String) {
+        SecItemDelete(query as CFDictionary)
+        var item = query
+        item[kSecValueData as String] = Data(value.utf8)
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func read() -> String {
+        var item = query
+        item[kSecReturnData as String] = true
+        var out: AnyObject?
+        guard SecItemCopyMatching(item as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
