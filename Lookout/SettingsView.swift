@@ -9,10 +9,8 @@ struct SettingsView: View {
     private var disk: ServerStats.Service.Disk? { stats?.service?.storage?["/media/frigate/recordings"] }
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Settings").font(.system(size: 28, weight: .bold))
                     group("SERVER") {
                         NavigationLink { ConnectionView() } label: {
                             row("Connection", "Home address and away address", client.isAdmin ? "Admin" : "Viewer")
@@ -39,15 +37,15 @@ struct SettingsView: View {
                         .padding(.horizontal, 14).padding(.vertical, 8)
                     }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 16)
+                .padding(.horizontal, 16).padding(.vertical, 8).padding(.bottom, 16)
             }
             .background(Theme.background.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .task {
                 stats = try? await client.stats()
                 storage = (try? await client.storage()) ?? [:]
             }
-        }
     }
 
     private var uptime: String {

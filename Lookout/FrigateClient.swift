@@ -69,6 +69,11 @@ final class FrigateClient: ObservableObject {
     @Published var isConnected = false
     @Published var isAdmin = false
     @Published var error: String?
+    /// The server's whole configuration, as Frigate reports it.
+    @Published var config: JSON = .null
+    /// Camera groups from the configuration, in their set order.
+    @Published var groups: [String] = []
+    let socket = FrigateSocket()
 
     private(set) var base: URL?
     private var relabel: [String: Bool] = [:]
@@ -98,11 +103,18 @@ final class FrigateClient: ObservableObject {
             base = url
             do {
                 if !username.isEmpty { try await login() }
-                let config: Config = try await get("api/config", timeout: 6)
+                var configRequest = URLRequest(url: try url("api/config"))
+                configRequest.timeoutInterval = 6
+                let raw = try await send(configRequest)
+                let config = try JSONDecoder().decode(Config.self, from: raw)
+                self.config = (try? JSON(parsing: raw)) ?? .null
+                groups = self.config["camera_groups"].object
+                    .sorted { ($0.value["order"].double ?? 0, $0.key) < ($1.value["order"].double ?? 0, $1.key) }
+                    .map(\.key)
                 let enabled = config.cameras.filter { $0.value.enabled ?? true }
-                cameras = enabled.keys.sorted {
+                cameras = applySavedOrder(enabled.keys.sorted {
                     (enabled[$0]?.ui?.order ?? 0, $0) < (enabled[$1]?.ui?.order ?? 0, $1)
-                }
+                })
                 streams = enabled.reduce(into: [:]) { result, entry in
                     let listed = (entry.value.live?.streams ?? [:]).sorted { $0.key < $1.key }
                         .map { LiveStream(label: $0.key, name: $0.value) }
@@ -120,7 +132,37 @@ final class FrigateClient: ObservableObject {
         error = last
     }
 
+    /// Reads the configuration again, after it was changed on the server.
+    func reloadConfig() async {
+        if let raw = try? await data("api/config"), let fresh = try? JSON(parsing: raw) { config = fresh }
+    }
+
+    /// The camera's friendly name when it has one.
+    func title(_ camera: String) -> String {
+        if let name = config["cameras"][camera]["friendly_name"].string, !name.isEmpty { return name }
+        return camera.pretty
+    }
+
+    /// Cameras of a group, in the app's camera order ("" means all cameras).
+    func members(of group: String) -> [String] {
+        guard !group.isEmpty else { return cameras }
+        let listed = config["camera_groups"][group]["cameras"].strings
+        return cameras.filter { listed.contains($0) }
+    }
+
+    func saveOrder(_ list: [String]) {
+        cameras = list
+        UserDefaults.standard.set(list, forKey: "cameraOrder")
+    }
+
+    private func applySavedOrder(_ list: [String]) -> [String] {
+        let saved = UserDefaults.standard.stringArray(forKey: "cameraOrder") ?? []
+        let rank = { (camera: String) -> Int in saved.firstIndex(of: camera) ?? saved.count + (list.firstIndex(of: camera) ?? 0) }
+        return list.sorted { rank($0) < rank($1) }
+    }
+
     func disconnect() {
+        socket.stop()
         session.configuration.httpCookieStorage?.cookies?.forEach {
             session.configuration.httpCookieStorage?.deleteCookie($0)
         }
@@ -174,6 +216,55 @@ final class FrigateClient: ObservableObject {
         var request = URLRequest(url: try url(path, query))
         request.timeoutInterval = timeout
         return try JSONDecoder().decode(T.self, from: try await send(request))
+    }
+
+    // MARK: General requests
+
+    func json(_ path: String, _ query: [String: String] = [:]) async throws -> JSON {
+        try JSON(parsing: try await data(path, query))
+    }
+
+    func text(_ path: String, _ query: [String: String] = [:]) async throws -> String {
+        String(decoding: try await data(path, query), as: UTF8.self)
+    }
+
+    /// POST, PUT, PATCH or DELETE with an optional JSON body; returns the reply when it is JSON.
+    @discardableResult
+    func call(_ method: String, _ path: String, _ body: Any? = nil, query: [String: String] = [:],
+              timeout: TimeInterval = 30) async throws -> JSON {
+        var request = URLRequest(url: try url(path, query))
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.setValue("1", forHTTPHeaderField: "X-CSRF-TOKEN")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let data = try await send(request)
+        return (try? JSON(parsing: data)) ?? .null
+    }
+
+    /// Like call, but sends plain text (used for the configuration file).
+    @discardableResult
+    func sendText(_ method: String, _ path: String, _ body: String, query: [String: String] = [:]) async throws -> JSON {
+        var request = URLRequest(url: try url(path, query))
+        request.httpMethod = method
+        request.timeoutInterval = 60
+        request.setValue("1", forHTTPHeaderField: "X-CSRF-TOKEN")
+        request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(body.utf8)
+        return (try? JSON(parsing: try await send(request))) ?? .null
+    }
+
+    func decoded<T: Decodable>(_ path: String, _ query: [String: String] = [:]) async throws -> T {
+        try JSONDecoder().decode(T.self, from: try await data(path, query))
+    }
+
+    /// Websocket address of a path on the server, such as "ws".
+    func webSocketURL(_ path: String) -> URL? {
+        guard let http = try? url(path), var parts = URLComponents(url: http, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = parts.scheme == "https" ? "wss" : "ws"
+        return parts.url
     }
 
     // MARK: Frigate API

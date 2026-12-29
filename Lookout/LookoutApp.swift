@@ -21,7 +21,7 @@ struct LookoutApp: App {
     }
 }
 
-enum AppTab: Hashable { case cameras, review, history, settings }
+enum AppTab: Hashable { case cameras, review, history, more }
 
 /// Lets one screen send the user to another with a camera already chosen.
 @MainActor
@@ -61,9 +61,11 @@ struct RootView: View {
                     .tabItem { Label("Review", systemImage: "list.bullet.rectangle.fill") }.tag(AppTab.review)
                 HistoryView()
                     .tabItem { Label("History", systemImage: "film.fill") }.tag(AppTab.history)
-                SettingsView()
-                    .tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(AppTab.settings)
+                MoreView()
+                    .tabItem { Label("More", systemImage: "ellipsis.circle.fill") }.tag(AppTab.more)
             }
+            .environmentObject(client.socket)
+            .task { client.socket.start(client) }
         } else {
             NavigationStack { ConnectionView() }
                 .task { if !client.homeURL.isEmpty { await client.connect() } }

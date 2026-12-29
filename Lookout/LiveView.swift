@@ -11,6 +11,12 @@ struct LiveView: View {
     @State private var paused = false
     @State private var details = false
     @State private var stills = false
+    @State private var recording: String?
+    @State private var problem: String?
+    @State private var moving = false
+
+    /// Cameras set up with ONVIF can be moved from the app.
+    private var canMove: Bool { !(client.config["cameras"][camera]["onvif"]["host"].string ?? "").isEmpty }
 
     private var streams: [LiveStream] {
         client.streams[camera] ?? [LiveStream(label: "Main", name: camera)]
@@ -43,6 +49,10 @@ struct LiveView: View {
         .onDisappear { if !stills { live.stop() } }
         .onChange(of: streamIndex) { restart() }
         .onChange(of: live.soundUnavailable) { if live.soundUnavailable { muted = true } }
+        .sheet(isPresented: $moving) { PTZPad(camera: camera).presentationDetents([.medium]) }
+        .alert("Could not do that", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(problem ?? "") }
         .alert("Stream details", isPresented: $details) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -67,6 +77,23 @@ struct LiveView: View {
         }
     }
 
+    /// Keeps a recording from now until stopped, as Frigate's "on demand" event.
+    private func startRecording() async {
+        do {
+            let reply = try await client.call("POST", "api/events/\(camera)/on_demand/create",
+                                              ["duration": NSNull(), "include_recording": true])
+            recording = reply["event_id"].string ?? "on"
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func stopRecording() async {
+        guard let id = recording else { return }
+        do {
+            if id != "on" { try await client.call("PUT", "api/events/\(id)/end", ["end_time": Date().timeIntervalSince1970]) }
+            recording = nil
+        } catch { problem = error.localizedDescription }
+    }
+
     private func restart() {
         paused = false
         live.start(client, stream: stream.name, muted: muted)
@@ -76,11 +103,18 @@ struct LiveView: View {
         HStack(spacing: 4) {
             icon("chevron.left", "Back") { dismiss() }
             VStack(alignment: .leading, spacing: 1) {
-                Text(camera.pretty).font(.system(size: 19, weight: .bold)).lineLimit(1)
+                Text(camera == "birdseye" ? "Birdseye" : client.title(camera)).font(.system(size: 19, weight: .bold)).lineLimit(1)
                 Text(paused ? "paused" : playing ? "live" : "connecting")
                     .font(.system(size: 13)).foregroundStyle(playing && !paused ? Theme.live : Theme.muted)
             }
             Spacer(minLength: 4)
+            if recording != nil {
+                Button { Task { await stopRecording() } } label: {
+                    PillLabel(title: "REC", on: true, color: Theme.danger, dot: Theme.danger)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop recording")
+            }
             streamMenu { PillLabel(title: badge, on: true) }
             icon(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", muted ? "Turn sound on" : "Mute") {
                 muted.toggle()
@@ -122,7 +156,15 @@ struct LiveView: View {
                 .frame(maxWidth: .infinity)
             round("clock.arrow.circlepath", "History") { router.history(camera: camera) }
             round("bell", "Alerts") { router.review(camera: camera) }
-            round("slider.horizontal.3", "Settings") { router.tab = .settings }
+            Menu {
+                if recording == nil {
+                    Button("Record now", systemImage: "record.circle") { Task { await startRecording() } }
+                } else {
+                    Button("Stop recording", systemImage: "stop.circle") { Task { await stopRecording() } }
+                }
+                if canMove { Button("Move camera", systemImage: "move.3d") { moving = true } }
+            } label: { RoundLabel(symbol: "ellipsis", title: "More") }
+                .frame(maxWidth: .infinity)
             round("arrow.up.left.and.arrow.down.right", "Full screen") {
                 if playing { live.fullScreen() } else { stills = true }
             }
