@@ -3,14 +3,14 @@ import AVFoundation
 
 /// "−  1 h  +" in one pill: minus shows more time, plus shows less. Used by History and Timeline.
 struct ZoomPill: View {
-    /// How much of the day the timeline shows, from 5 minutes to 24 hours.
-    static let steps: [(Double, String)] = [(300, "5 m"), (3600, "1 h"), (21600, "6 h"), (86400, "24 h")]
+    /// How much of the day the timeline shows, from 10 minutes to 12 hours.
+    static let steps: [(Double, String)] = [(600, "10 m"), (1800, "30 m"), (3600, "1 h"), (21600, "6 h"), (43200, "12 h")]
     let window: Double
     let change: (Double) -> Void
 
     var body: some View {
         let steps = ZoomPill.steps
-        let index = steps.firstIndex { $0.0 == window } ?? 1
+        let index = steps.firstIndex { $0.0 == window } ?? steps.firstIndex { $0.0 == 3600 } ?? 0
         HStack(spacing: 0) {
             button("minus", "Show more time", enabled: index < steps.count - 1) { change(steps[index + 1].0) }
             Text(steps[index].1)
@@ -549,7 +549,7 @@ struct TimelineView: View {
         HStack {
             ForEach(-2...2, id: \.self) { step in
                 let time = model.center + Double(step) * model.window / 4
-                Text(clock(time, seconds: step == 0 || model.window <= 300))
+                Text(clock(time, seconds: step == 0 || model.window <= 600))
                     .foregroundStyle(step == 0 ? Theme.accent : Theme.muted)
                 if step < 2 { Spacer(minLength: 0) }
             }

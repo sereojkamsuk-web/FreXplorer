@@ -196,7 +196,7 @@ struct HistoryView: View {
         HStack {
             ForEach(-2...2, id: \.self) { step in
                 let time = model.center + Double(step) * model.window / 4
-                Text(clock(time, seconds: step == 0 || model.window <= 300))
+                Text(clock(time, seconds: step == 0 || model.window <= 600))
                     .foregroundStyle(step == 0 ? Theme.accent : Theme.muted)
                 if step < 2 { Spacer(minLength: 0) }
             }
