@@ -1,4 +1,4 @@
-Lookout - a small Frigate client for iPhone/iPad
+FreXplorer - a small Frigate client for iPhone/iPad
 
 Needs: Frigate 0.18 or later, a Mac with Xcode 16 or later, iOS 17+.
 

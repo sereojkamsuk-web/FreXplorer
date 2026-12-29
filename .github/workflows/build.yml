@@ -5,6 +5,11 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - name: Use Xcode 26 (needed for the iOS 26 glass tab bar)
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
       - name: Build unsigned app
         run: |
           xcodebuild -project Lookout.xcodeproj -target Lookout -configuration Release \
@@ -13,8 +18,8 @@ jobs:
         run: |
           mkdir Payload
           cp -R build/Release-iphoneos/Lookout.app Payload/
-          zip -qry Lookout.ipa Payload
+          zip -qry FreXplorer.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Lookout-ipa
-          path: Lookout.ipa
+          name: FreXplorer-ipa
+          path: FreXplorer.ipa

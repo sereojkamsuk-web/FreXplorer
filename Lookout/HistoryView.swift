@@ -1,0 +1,420 @@
+import SwiftUI
+import AVFoundation
+
+struct HistoryView: View {
+    @EnvironmentObject var client: FrigateClient
+    @EnvironmentObject var router: Router
+    @StateObject private var model = HistoryModel()
+    @StateObject private var live = LiveModel()
+    @State private var filter = "all"
+    @State private var choosingDay = false
+    @State private var choosingSpeed = false
+    @State private var day = Date()
+    @State private var share: ShareFile?
+    @State private var visible = false
+
+    private let second = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @State private var ticks = 0
+
+    var body: some View {
+        VStack(spacing: 8) {
+            header
+            video.frame(height: 220).background(.black)
+            panel.padding(.horizontal, 8)
+            eventList
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .onAppear {
+            visible = true
+            if let jump = router.jump { follow(jump) }
+            if model.camera.isEmpty { model.show(camera: client.cameras.first ?? "") }
+            restartLive()
+        }
+        .onDisappear {
+            visible = false
+            live.stop()
+            if !model.isLive && !model.paused { model.togglePause() }
+        }
+        .onChange(of: router.jump) { if let jump = router.jump { follow(jump) } }
+        .onChange(of: model.camera) { restartLive() }
+        .onChange(of: model.isLive) { restartLive() }
+        .task(id: model.dataKey) {
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { await model.load(client) }
+        }
+        .onReceive(second) { _ in
+            guard visible, model.isLive, model.selection == nil, !model.scrubbing else { return }
+            model.center = model.now
+            ticks += 1
+            if ticks % 10 == 0 { Task { await model.load(client) } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
+            if let item = note.object as? AVPlayerItem { Task { await model.finished(item, client) } }
+        }
+        .sheet(isPresented: $choosingDay) { dayPicker }
+        .sheet(item: $share) { ShareSheet(url: $0.url) }
+        .sheet(item: $model.plan) { DeleteSheet(plan: $0, model: model) }
+    }
+
+    private func follow(_ jump: Router.Jump) {
+        router.jump = nil
+        model.show(camera: jump.camera)
+        if let time = jump.time {
+            Task { await model.play(at: time, client) }
+        } else {
+            model.goLive()
+        }
+    }
+
+    private func restartLive() {
+        guard visible, model.isLive, !model.camera.isEmpty else { live.stop(); return }
+        let stream = client.streams[model.camera]?.first?.name ?? model.camera
+        live.start(client, stream: stream, muted: true)
+    }
+
+    // MARK: Top
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Button { router.tab = .cameras } label: {
+                Image(systemName: "chevron.left").foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44).background(Theme.card, in: Circle())
+            }
+            .accessibilityLabel("Back")
+            Menu {
+                ForEach(client.cameras, id: \.self) { camera in
+                    Button(camera.pretty) { model.show(camera: camera); model.goLive() }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(model.camera.pretty).font(.system(size: 19, weight: .bold))
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundStyle(Theme.text)
+                    Text(Date(timeIntervalSince1970: model.center), format: .dateTime.day().month(.wide))
+                        .font(.system(size: 12)).foregroundStyle(Theme.accent)
+                }
+            }
+            Spacer()
+            if model.busy { ProgressView() }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder private var video: some View {
+        if !model.isLive {
+            PlayerView(player: model.player)
+        } else if let player = live.player {
+            PlayerView(player: player)
+        } else {
+            Snapshot(camera: model.camera, interval: 1)
+        }
+    }
+
+    // MARK: Panel
+
+    private var panel: some View {
+        VStack(spacing: 6) {
+            ranges
+            Timeline(model: model)
+            labels
+            if let message = model.message {
+                Text(message).font(.system(size: 12)).foregroundStyle(Theme.danger).lineLimit(2)
+            } else {
+                legend
+            }
+            if model.selection == nil { controls } else { selectionControls }
+        }
+        .padding(8)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.line))
+        .overlay(alignment: .bottom) { if choosingSpeed { speedMenu } }
+    }
+
+    private var ranges: some View {
+        HStack(spacing: 4) {
+            ForEach([(300.0, "5 m"), (3600.0, "1 h"), (21600.0, "6 h"), (86400.0, "24 h")], id: \.0) { value, title in
+                Pill(title: title, on: model.window == value) { model.setWindow(value) }
+            }
+            Spacer(minLength: 0)
+            Pill(title: "LIVE ›", on: model.isLive) { model.goLive() }
+            small("square.and.arrow.up", "Share clip") { Task { share = await model.export(client) } }
+                .disabled(model.busy)
+            small("calendar", "Choose day") {
+                day = Date(timeIntervalSince1970: model.center)
+                choosingDay = true
+            }
+        }
+    }
+
+    private func small(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).foregroundStyle(Theme.muted).frame(width: 32, height: 40)
+        }
+        .accessibilityLabel(label)
+    }
+
+    private var labels: some View {
+        HStack {
+            ForEach(-2...2, id: \.self) { step in
+                let time = model.center + Double(step) * model.window / 4
+                Text(clock(time, seconds: step == 0 || model.window <= 300))
+                    .foregroundStyle(step == 0 ? Theme.accent : Theme.muted)
+                if step < 2 { Spacer(minLength: 0) }
+            }
+        }
+        .font(.system(size: 11).monospacedDigit())
+    }
+
+    private var legend: some View {
+        HStack(spacing: 14) {
+            ForEach([("Footage", Theme.footage), ("Motion", Theme.text), ("Alerts", Theme.alert), ("Detections", Theme.detection)], id: \.0) { name, color in
+                HStack(spacing: 5) {
+                    Capsule().fill(color).frame(width: 14, height: 5)
+                    Text(name)
+                }
+            }
+        }
+        .font(.system(size: 11)).foregroundStyle(Theme.muted)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 0) {
+            control("Select to delete") {
+                if client.isAdmin { model.startSelecting() }
+                else { model.message = "Deleting needs an admin account." }
+            } label: { Image(systemName: "trash").foregroundStyle(Theme.danger) }
+            clipButton("Prev clip", "backward.end") { Task { await model.clip(forward: false, client) } }
+            control("Back 10 seconds") { Task { await model.skip(-10, client) } } label: { Text("-10") }
+            control(model.paused ? "Play" : "Pause") {
+                if model.isLive {
+                    Task { await model.play(at: model.now - 20, client) }
+                } else {
+                    model.togglePause()
+                }
+            } label: { Image(systemName: model.paused && !model.isLive ? "play.fill" : "pause.fill").font(.system(size: 22)) }
+            control("Forward 10 seconds") { Task { await model.skip(10, client) } } label: { Text("+10") }
+            clipButton("Next clip", "forward.end") { Task { await model.clip(forward: true, client) } }
+            control("Playback speed") { choosingSpeed.toggle() } label: { Text("\(Int(model.speed))×") }
+        }
+        .frame(height: 44)
+    }
+
+    private func control<L: View>(_ name: String, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
+        Button(action: action) {
+            label().font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(name)
+    }
+
+    private func clipButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(Theme.text)
+            .frame(width: 58, height: 44)
+            .background(Theme.key, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line))
+        }
+    }
+
+    private var speedMenu: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("PLAYBACK SPEED").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.muted)
+            HStack(spacing: 6) {
+                ForEach([1, 2, 4, 8, 16], id: \.self) { value in
+                    let on = model.speed == Float(value)
+                    Button {
+                        model.setSpeed(Float(value))
+                        choosingSpeed = false
+                    } label: {
+                        Text("\(value)×").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(on ? Theme.accent.opacity(0.35) : Theme.key, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Theme.accent : .clear, lineWidth: 1.5))
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.accent))
+        .shadow(color: .black.opacity(0.7), radius: 14, y: 8)
+        .padding(.horizontal, 8).padding(.bottom, 56)
+    }
+
+    private var selectionControls: some View {
+        HStack(spacing: 8) {
+            Button("Cancel") { model.selection = nil }
+                .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 10).frame(height: 31)
+                .background(Theme.key, in: RoundedRectangle(cornerRadius: 9))
+            Text("\(clock(model.selection?.lowerBound ?? 0)) to \(clock(model.selection?.upperBound ?? 0))")
+                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                .frame(maxWidth: .infinity)
+            Button { Task { await model.preparePlan(client) } } label: {
+                Label("Delete", systemImage: "trash").font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color(hex: 0x1C0606))
+                    .padding(.horizontal, 10).frame(height: 31)
+                    .background(Theme.danger, in: RoundedRectangle(cornerRadius: 9))
+            }
+            .disabled(model.busy)
+        }
+        .frame(height: 44)
+    }
+
+    // MARK: Events
+
+    private var shown: [ReviewItem] {
+        let low = model.center - model.window / 2, high = model.center + model.window / 2
+        return model.reviews.filter {
+            $0.start_time <= high && ($0.end_time ?? model.now) >= low && (filter == "all" || $0.severity == filter)
+        }
+    }
+
+    private var eventList: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("ON THIS TIMELINE").font(.system(size: 12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text("All cameras").font(.system(size: 11))
+                }
+                .foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+                Pill(title: "Alerts", on: filter == "alert", color: Theme.alert, dot: Theme.alert) { filter = "alert" }
+                Pill(title: "Detections", on: filter == "detection", color: Theme.detection, dot: Theme.detection) { filter = "detection" }
+                Pill(title: "All", on: filter == "all") { filter = "all" }
+            }
+            .padding(.horizontal, 16)
+            ScrollView {
+                LazyVStack(spacing: 7) {
+                    ForEach(shown) { item in
+                        EventRow(item: item,
+                                 title: "\(item.title) · \(item.camera.pretty)",
+                                 detail: "\(clock(item.start_time)) · \(item.lengthText)",
+                                 selected: isPlaying(item)) { open(item) }
+                    }
+                    if shown.isEmpty {
+                        Text("Nothing in this time range.").font(.footnote).foregroundStyle(Theme.muted).padding()
+                    }
+                }
+                .padding(.horizontal, 16).padding(.bottom, 12)
+            }
+        }
+    }
+
+    private func isPlaying(_ item: ReviewItem) -> Bool {
+        !model.isLive && item.camera == model.camera
+            && item.start_time - 3 <= model.center && model.center <= (item.end_time ?? model.now)
+    }
+
+    private func open(_ item: ReviewItem) {
+        model.show(camera: item.camera)
+        model.selection = nil
+        Task { await model.play(at: item.start_time - 3, client) }
+    }
+
+    private var dayPicker: some View {
+        NavigationStack {
+            DatePicker("Time", selection: $day, in: ...Date())
+                .datePickerStyle(.graphical)
+                .padding()
+                .navigationTitle("Go to")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingDay = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Show") {
+                            choosingDay = false
+                            model.selection = nil
+                            Task { await model.play(at: day.timeIntervalSince1970, client) }
+                        }
+                    }
+                }
+        }
+        .presentationDetents([.large])
+    }
+}
+
+struct EventRow: View {
+    let item: ReviewItem
+    let title: String
+    let detail: String
+    var selected = false
+    var unread = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Thumbnail(path: item.thumb_path)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    Text(detail).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: 0)
+                Circle().fill(unread ? item.color : .clear).frame(width: 9, height: 9)
+                    .accessibilityLabel(item.isAlert ? "Alert" : "Detection")
+            }
+            .foregroundStyle(Theme.text)
+            .padding(6).padding(.trailing, 8)
+            .background(selected ? Theme.selected : Theme.card, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct DeleteSheet: View {
+    @EnvironmentObject var client: FrigateClient
+    @Environment(\.dismiss) private var dismiss
+    let plan: DeletePlan
+    let model: HistoryModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Delete recordings?").font(.system(size: 22, weight: .bold))
+            Text("\(plan.camera.pretty) only").font(.system(size: 14)).foregroundStyle(Theme.muted)
+            HStack(spacing: 8) {
+                box("Really removes from", plan.first)
+                box("Until", plan.last)
+            }
+            Text("\(plan.count) segments. Frigate deletes whole segments, so this can be wider than your selection. Snapshots and exported clips are kept.")
+                .font(.system(size: 13)).foregroundStyle(Theme.muted)
+            Text("This cannot be undone.").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.danger)
+            big("Delete permanently", "trash", Theme.danger, Color(hex: 0x1C0606)) {
+                Task { await model.delete(plan, client) }
+            }
+            big("Cancel", "xmark", Theme.key, Theme.text) { dismiss() }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.card)
+        .presentationDetents([.height(430), .large])
+    }
+
+    private func box(_ title: String, _ time: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            Text(clock(time)).font(.system(size: 18, weight: .bold).monospacedDigit())
+            Text(Date(timeIntervalSince1970: time), format: .dateTime.day().month())
+                .font(.system(size: 11)).foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.background, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func big(_ title: String, _ symbol: String, _ fill: Color, _ text: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.system(size: 14, weight: .bold))
+                .foregroundStyle(text)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(fill, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+}

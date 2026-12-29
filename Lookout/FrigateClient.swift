@@ -23,9 +23,32 @@ struct ReviewItem: Decodable, Identifiable {
 }
 
 private struct Config: Decodable {
-    struct Camera: Decodable { let enabled: Bool? }
+    struct Camera: Decodable {
+        struct Live: Decodable { let streams: [String: String]? }
+        struct UI: Decodable { let order: Int? }
+        let enabled: Bool?
+        let live: Live?
+        let ui: UI?
+    }
     let cameras: [String: Camera]
 }
+
+struct LiveStream: Hashable {
+    let label: String
+    let name: String
+}
+
+struct ServerStats: Decodable {
+    struct Service: Decodable {
+        struct Disk: Decodable { let total: Double?; let used: Double? }
+        let uptime: Double?
+        let version: String?
+        let storage: [String: Disk]?
+    }
+    let service: Service?
+}
+
+struct CameraStorage: Decodable { let usage: Double? }
 
 private struct Profile: Decodable { let role: String? }
 private struct ServerReply: Decodable { let success: Bool?; let message: String? }
@@ -43,6 +66,7 @@ final class FrigateClient: ObservableObject {
     @Published var username = UserDefaults.standard.string(forKey: "user") ?? ""
     @Published var password = Keychain.read()
     @Published var cameras: [String] = []
+    @Published var streams: [String: [LiveStream]] = [:]
     @Published var isConnected = false
     @Published var isAdmin = false
     @Published var error: String?
@@ -73,7 +97,15 @@ final class FrigateClient: ObservableObject {
             do {
                 if !username.isEmpty { try await login() }
                 let config: Config = try await get("api/config", timeout: 6)
-                cameras = config.cameras.filter { $0.value.enabled ?? true }.keys.sorted()
+                let enabled = config.cameras.filter { $0.value.enabled ?? true }
+                cameras = enabled.keys.sorted {
+                    (enabled[$0]?.ui?.order ?? 0, $0) < (enabled[$1]?.ui?.order ?? 0, $1)
+                }
+                streams = enabled.reduce(into: [:]) { result, entry in
+                    let listed = (entry.value.live?.streams ?? [:]).sorted { $0.key < $1.key }
+                        .map { LiveStream(label: $0.key, name: $0.value) }
+                    result[entry.key] = listed.isEmpty ? [LiveStream(label: "Main", name: entry.key)] : listed
+                }
                 let profile: Profile? = try? await get("api/profile")
                 isAdmin = profile?.role == "admin"
                 isConnected = true
@@ -158,9 +190,17 @@ final class FrigateClient: ObservableObject {
         return reply.message ?? "Deleted."
     }
 
-    func reviews(hours: Int) async throws -> [ReviewItem] {
-        let now = Date().timeIntervalSince1970
-        return try await get("api/review", ["after": "\(now - Double(hours) * 3600)", "before": "\(now)", "limit": "200"])
+    func reviews(after: Double, before: Double) async throws -> [ReviewItem] {
+        let items: [ReviewItem] = try await get("api/review", ["after": "\(Int(after))", "before": "\(Int(before.rounded(.up)))"])
+        return items.sorted { $0.start_time > $1.start_time }
+    }
+
+    func stats() async throws -> ServerStats {
+        try await get("api/stats")
+    }
+
+    func storage() async throws -> [String: CameraStorage] {
+        try await get("api/recordings/storage")
     }
 
     func markReviewed(_ id: String) async throws {
@@ -184,10 +224,10 @@ final class FrigateClient: ObservableObject {
     }
 
     /// Optional low latency stream straight from go2rtc (port 1984).
-    func liveItem(camera: String) -> AVPlayerItem? {
+    func liveItem(stream: String) -> AVPlayerItem? {
         guard var parts = URLComponents(string: go2rtcURL), parts.host != nil else { return nil }
         parts.path = "/api/stream.m3u8"
-        parts.queryItems = [URLQueryItem(name: "src", value: camera), URLQueryItem(name: "mp4", value: nil)]
+        parts.queryItems = [URLQueryItem(name: "src", value: stream), URLQueryItem(name: "mp4", value: nil)]
         return parts.url.map { AVPlayerItem(url: $0) }
     }
 
