@@ -72,6 +72,8 @@ final class FrigateClient: ObservableObject {
 
     private(set) var base: URL?
     private var relabel: [String: Bool] = [:]
+    /// Cameras whose recordings play without sound (see firstPieceLoads).
+    private var silentRecordings: Set<String> = []
     lazy var proxy = VODProxy(session: session)
 
     let session: URLSession = {
@@ -220,11 +222,32 @@ final class FrigateClient: ObservableObject {
     }
 
     func recordingItem(camera: String, from: Double, to: Double) async throws -> AVPlayerItem {
-        let remote = try url("vod/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/index.m3u8")
+        let folder = "vod/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/"
+        var remote = try url(folder + "index.m3u8")
+        if silentRecordings.contains(camera) {
+            remote = try url(folder + "index-v1.m3u8")
+        } else if await !firstPieceLoads(remote) {
+            silentRecordings.insert(camera)
+            remote = try url(folder + "index-v1.m3u8")
+        }
         if await needsRelabel(camera: camera, playlist: remote), let local = await proxy.localURL(for: remote) {
             return AVPlayerItem(url: local)
         }
         return playerItem(remote)
+    }
+
+    /// Frigate's video server fails the first piece of a recording when a camera's sound
+    /// track is nearly empty (Aqara G5 Pro). Only the status is read, not the video.
+    private func firstPieceLoads(_ playlist: URL) async -> Bool {
+        guard let data = try? await send(URLRequest(url: playlist)) else { return true }
+        let text = String(decoding: data, as: UTF8.self)
+        guard let line = text.split(whereSeparator: \.isNewline).first(where: { !$0.hasPrefix("#") && !$0.isEmpty }),
+              let piece = URL(string: String(line), relativeTo: playlist)?.absoluteURL else { return true }
+        var request = URLRequest(url: piece)
+        request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        guard let (bytes, response) = try? await session.bytes(for: request) else { return true }
+        bytes.task.cancel()
+        return ((response as? HTTPURLResponse)?.statusCode ?? 200) < 500
     }
 
     /// True when a camera records H.265 labelled 'hev1', which iPhone shows as a black picture.

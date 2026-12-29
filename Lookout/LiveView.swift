@@ -42,6 +42,7 @@ struct LiveView: View {
         .onAppear { restart() }
         .onDisappear { if !stills { live.stop() } }
         .onChange(of: streamIndex) { restart() }
+        .onChange(of: live.soundUnavailable) { if live.soundUnavailable { muted = true } }
         .alert("Stream details", isPresented: $details) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -55,7 +56,10 @@ struct LiveView: View {
     private var detailText: String {
         switch live.phase {
         case .playing:
-            return "\(stream.name) · \(live.mode)\n\(Int(live.size.width)) × \(Int(live.size.height))\n\(live.codecs)"
+            var lines = ["\(stream.name) · \(live.mode)", "\(Int(live.size.width)) × \(Int(live.size.height))", live.codecs]
+            if !live.note.isEmpty { lines.append(live.note) }
+            lines.append(live.soundUnavailable ? "This camera sends no sound." : muted ? "Sound off" : "Sound on")
+            return lines.joined(separator: "\n")
         case .connecting:
             return "Connecting to \(stream.name)…"
         case .failed:
@@ -82,7 +86,7 @@ struct LiveView: View {
                 muted.toggle()
                 live.setMuted(muted)
             }
-            .disabled(!playing)
+            .disabled(!playing || live.soundUnavailable)
             icon("gauge.medium", "Stream details") { details = true }
             icon("pip.enter", "Picture in picture") { live.pictureInPicture() }
                 .disabled(!playing)
