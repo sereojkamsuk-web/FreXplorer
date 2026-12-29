@@ -173,16 +173,15 @@ struct LiveView: View {
         .accessibilityLabel(label)
     }
 
+    /// One glass bar like the top bar's buttons: icons only, 44 points high.
     private var actions: some View {
-        HStack(alignment: .top, spacing: 0) {
-            round(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
+        HStack(spacing: 6) {
+            barIcon(paused ? "play.fill" : "pause.fill", paused ? "Play" : "Pause") {
                 paused.toggle()
                 if paused { live.pause() } else { live.resume() }
             }
-            streamMenu { RoundLabel(symbol: "square.stack", title: stream.label) }
-                .frame(maxWidth: .infinity)
-            round("clock.arrow.circlepath", "History") { router.history(camera: camera) }
-            round("bell", "Alerts") { router.review(camera: camera) }
+            barIcon("clock.arrow.circlepath", "History") { router.history(camera: camera) }
+            barIcon("bell", "Alerts") { router.review(camera: camera) }
             Menu {
                 if recording == nil {
                     Button("Record now", systemImage: "record.circle") { Task { await startRecording() } }
@@ -198,18 +197,42 @@ struct LiveView: View {
                     }
                     Button("Camera settings", systemImage: "slider.horizontal.3") { settingUp = true }
                 }
-            } label: { RoundLabel(symbol: "ellipsis", title: "More") }
-                .frame(maxWidth: .infinity)
-            round("arrow.up.left.and.arrow.down.right", "Full screen") {
+            } label: { barSymbol("ellipsis") }
+            .accessibilityLabel("More")
+            barIcon("arrow.up.left.and.arrow.down.right", "Full screen") {
                 if playing { live.fullScreen() } else { stills = true }
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .modifier(GlassBar())
     }
 
-    private func round(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { RoundLabel(symbol: symbol, title: title) }
-            .frame(maxWidth: .infinity)
+    private func barSymbol(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(Theme.accent)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private func barIcon(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { barSymbol(symbol) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+    }
+}
+
+/// Liquid Glass capsule on iOS 26 (like the system bar buttons), the app's card colour before.
+struct GlassBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content
+                .background(Theme.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.line))
+        }
     }
 }
 
