@@ -340,29 +340,32 @@ struct HistoryView: View {
     }
 
     private var eventList: some View {
-        VStack(spacing: 7) {
-            // Half the size of the other pills, so the list gets the room.
+        ScrollView {
+            LazyVStack(spacing: 7) {
+                ForEach(shown) { item in
+                    EventRow(item: item,
+                             title: "\(item.title) · \(item.camera.pretty)",
+                             detail: "\(clock(item.start_time)) · \(item.lengthText)",
+                             selected: isPlaying(item)) { open(item) }
+                }
+                if shown.isEmpty {
+                    Text("Nothing in this time range.").font(.footnote).foregroundStyle(Theme.muted).padding()
+                }
+            }
+            // Room for the filters at the top; events then scroll up underneath them.
+            .padding(.top, 34)
+            .padding(.horizontal, 16).padding(.bottom, 12)
+        }
+        // The filters float on the right, with no band behind them, over the events.
+        .overlay(alignment: .topTrailing) {
             HStack(spacing: 4.3) {
-                Pill(title: "Alerts", on: filter == "alert", color: Theme.alert, dot: Theme.alert, compact: true, scale: 0.94) { filter = "alert" }
-                Pill(title: "Detections", on: filter == "detection", color: Theme.detection, dot: Theme.detection, compact: true, scale: 0.94) { filter = "detection" }
-                Pill(title: "All", on: filter == "all", compact: true, scale: 0.94) { filter = "all" }
-                Spacer(minLength: 0)
+                Pill(title: "Alerts", on: filter == "alert", color: Theme.alert, dot: Theme.alert,
+                     compact: true, scale: 0.94, floating: true) { filter = "alert" }
+                Pill(title: "Detections", on: filter == "detection", color: Theme.detection, dot: Theme.detection,
+                     compact: true, scale: 0.94, floating: true) { filter = "detection" }
+                Pill(title: "All", on: filter == "all", compact: true, scale: 0.94, floating: true) { filter = "all" }
             }
             .padding(.horizontal, 16)
-            ScrollView {
-                LazyVStack(spacing: 7) {
-                    ForEach(shown) { item in
-                        EventRow(item: item,
-                                 title: "\(item.title) · \(item.camera.pretty)",
-                                 detail: "\(clock(item.start_time)) · \(item.lengthText)",
-                                 selected: isPlaying(item)) { open(item) }
-                    }
-                    if shown.isEmpty {
-                        Text("Nothing in this time range.").font(.footnote).foregroundStyle(Theme.muted).padding()
-                    }
-                }
-                .padding(.horizontal, 16).padding(.bottom, 12)
-            }
         }
     }
 

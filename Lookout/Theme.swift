@@ -125,11 +125,13 @@ struct Pill: View {
     var compact = false
     /// Grows a compact pill, such as LIVE in History.
     var scale: CGFloat = 1
+    /// Sits over scrolling content, so it gets a frosted backing to stay readable.
+    var floating = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            PillLabel(title: title, on: on, color: color, dot: dot, compact: compact, scale: scale)
+            PillLabel(title: title, on: on, color: color, dot: dot, compact: compact, scale: scale, floating: floating)
                 // Keeps the small pill easy to tap.
                 .padding(.vertical, compact ? 6 : 0)
                 .contentShape(Rectangle())
@@ -145,6 +147,7 @@ struct PillLabel: View {
     var dot: Color?
     var compact = false
     var scale: CGFloat = 1
+    var floating = false
 
     var body: some View {
         HStack(spacing: compact ? 4 * scale : 5) {
@@ -155,6 +158,8 @@ struct PillLabel: View {
         .padding(.horizontal, compact ? 7.5 * scale : 10)
         .frame(minWidth: compact ? 30 * scale : 40, minHeight: compact ? 26 * scale : 34)
         .background(on ? color.opacity(0.16) : .clear, in: Capsule())
+        .background(floating ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.clear), in: Capsule())
+        .shadow(color: .black.opacity(floating ? 0.25 : 0), radius: 4, y: 1)
         .overlay(Capsule().strokeBorder(on ? color : Theme.line, lineWidth: compact && scale < 1 ? 1 : 1.5))
         .contentShape(Capsule())
     }
