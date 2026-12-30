@@ -26,6 +26,8 @@ struct HistoryView: View {
             header
             // As tall as the video itself (no black bands on a wide camera), at most 300 for a tall doorbell.
             video.frame(height: videoHeight).background(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.horizontal, 8)
             panel.padding(.horizontal, 8)
             eventList
         }
@@ -84,7 +86,7 @@ struct HistoryView: View {
     private var videoHeight: CGFloat {
         let w = client.config["cameras"][model.camera]["detect"]["width"].double ?? 16
         let h = client.config["cameras"][model.camera]["detect"]["height"].double ?? 9
-        return min(300, (screenWidth * CGFloat(h / max(w, 1))).rounded())
+        return min(300, ((screenWidth - 16) * CGFloat(h / max(w, 1))).rounded())
     }
 
     private func follow(_ jump: Router.Jump) {
@@ -179,28 +181,22 @@ struct HistoryView: View {
                     Button("Debug replay", systemImage: "arrow.counterclockwise") { Task { await replay() } }
                 }
             } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 15.6, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 29, height: 36)
-                    .contentShape(Rectangle().inset(by: -5))
+                RoundIcon(symbol: "square.and.arrow.up")
             }
             .accessibilityLabel("Share and more")
             .disabled(model.busy)
+            // Round like LIVE; the calendar's edge lines up with the end of the timeline.
             small("calendar", "Choose day") {
                 day = Date(timeIntervalSince1970: model.center)
                 choosingDay = true
             }
+            .padding(.leading, 4)
         }
     }
 
     private func small(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15.6, weight: .medium))
-                .foregroundStyle(Theme.muted)
-                .frame(width: 29, height: 36)
-                .contentShape(Rectangle().inset(by: -5))
+            RoundIcon(symbol: symbol)
         }
         .accessibilityLabel(label)
     }

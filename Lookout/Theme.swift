@@ -164,3 +164,17 @@ struct PillLabel: View {
         .contentShape(Capsule())
     }
 }
+
+/// A round button face in the LIVE pill's style: the same height and ring, with an icon in the middle.
+struct RoundIcon: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.muted)
+            .frame(width: 31.2, height: 31.2)
+            .overlay(Circle().strokeBorder(Theme.line, lineWidth: 1.5))
+            .contentShape(Circle().inset(by: -6))
+    }
+}

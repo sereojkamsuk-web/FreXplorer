@@ -6,6 +6,7 @@ struct LiveView: View {
     @Environment(\.dismiss) private var dismiss
     let camera: String
     @StateObject private var live = WebLive()
+    @State private var screenWidth: CGFloat = 393
     @State private var streamIndex = 0
     @State private var muted = true
     @State private var paused = false
@@ -39,9 +40,20 @@ struct LiveView: View {
         }
     }
 
+    private var videoHeight: CGFloat {
+        let w = client.config["cameras"][camera]["detect"]["width"].double ?? 16
+        let h = client.config["cameras"][camera]["detect"]["height"].double ?? 9
+        return min(300, ((screenWidth - 16) * CGFloat(h / max(w, 1))).rounded())
+    }
+
     var body: some View {
         VStack(spacing: 18) {
-            LiveVideo(live: live, camera: camera, paused: paused).frame(height: 292)
+            // Rounded like the tiles, 8 points in, as tall as the camera's picture (at most 300).
+            LiveVideo(live: live, camera: camera, paused: paused)
+                .frame(height: videoHeight)
+                .background(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.horizontal, 8)
             actions
             if live.phase == .failed {
                 Text("Live video did not start, so still pictures are shown. Tap \(stream.label) and choose Reconnect to try again.")
@@ -51,6 +63,11 @@ struct LiveView: View {
             Spacer()
         }
         .background(Theme.background.ignoresSafeArea())
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { screenWidth = geo.size.width }
+                .onChange(of: geo.size.width) { screenWidth = geo.size.width }
+        })
         // The system bar keeps these buttons tappable on iOS 26.
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { topBar }

@@ -524,11 +524,7 @@ struct TimelineView: View {
                     day = Date(timeIntervalSince1970: model.center)
                     choosingDay = true
                 } label: {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 15.6, weight: .medium))
-                        .foregroundStyle(Theme.muted)
-                        .frame(width: 29, height: 36)
-                        .contentShape(Rectangle().inset(by: -5))
+                    RoundIcon(symbol: "calendar")
                 }
                 .accessibilityLabel("Choose day")
             }
@@ -584,6 +580,7 @@ struct TimelineView: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             HStack(spacing: 0) {
+                control("Back 5 minutes") { Task { await model.skip(-300, client) } } label: { Text("-5m") }
                 control("Back 10 seconds") { Task { await model.skip(-10, client) } } label: { Text("-10") }
                 control(model.paused && !model.isLive ? "Play" : "Pause") {
                     Task { await model.togglePause(client) }
@@ -591,6 +588,7 @@ struct TimelineView: View {
                     Image(systemName: model.paused && !model.isLive ? "play.fill" : "pause.fill").font(.system(size: 17.6))
                 }
                 control("Forward 10 seconds") { Task { await model.skip(10, client) } } label: { Text("+10") }
+                control("Forward 5 minutes") { Task { await model.skip(300, client) } } label: { Text("+5m") }
                 // iOS's own menu, the same as in History.
                 Menu {
                     Picker("Playback speed", selection: Binding(get: { Int(model.speed) }, set: { model.setSpeed(Float($0)) })) {
@@ -606,7 +604,7 @@ struct TimelineView: View {
                 }
                 .accessibilityLabel("Playback speed")
             }
-            .frame(width: 190)
+            .frame(width: 252)
         }
         .frame(height: 40)
     }
