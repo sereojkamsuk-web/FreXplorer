@@ -73,7 +73,8 @@ struct ReviewView: View {
                                 .disabled(fresh.isEmpty)
                                 .accessibilityLabel("Mark all reviewed")
                         }
-                        Button { choosingDay = true } label: { Image(systemName: "calendar") }
+                        // The same width as the ticks, so it sits as far from the edge as they do.
+                        Button { choosingDay = true } label: { Image(systemName: "calendar").frame(width: 28, height: 28) }
                             .accessibilityLabel("Choose day")
                     }
                 }

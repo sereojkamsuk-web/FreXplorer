@@ -24,8 +24,8 @@ jobs:
         run: |
           mkdir Payload
           cp -R build/Release-iphoneos/Lookout.app Payload/
-          zip -qry FreXplorer.ipa Payload
+          zip -qry FriXplorer.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: FreXplorer-ipa
-          path: FreXplorer.ipa
+          name: FriXplorer-ipa
+          path: FriXplorer.ipa

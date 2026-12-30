@@ -447,9 +447,10 @@ struct TimelineView: View {
         }
         .allowsHitTesting(false)
         return sized(picture, height: height, ratio: aspect(camera))
-            .overlay(alignment: .bottomLeading) { tag(client.title(camera), color: Theme.text) }
+            // Tags sit on the picture, so they keep light text in the light theme too.
+            .overlay(alignment: .bottomLeading) { tag(client.title(camera), color: .white) }
             .overlay(alignment: .topLeading) {
-                if let happening { tag(happening.title, color: happening.color, dot: true) }
+                if let happening { tag(happening.title, color: happening.pictureColor, dot: true) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(happening?.color ?? Theme.line, lineWidth: 1.5))

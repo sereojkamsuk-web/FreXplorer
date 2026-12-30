@@ -9,6 +9,8 @@ struct MoreView: View {
     @State private var confirm: Confirmation?
     @State private var notice: String?
     @State private var changingPassword = false
+    @State private var openConfig = false
+    @AppStorage("themeColour") private var themeColour = "purple"
 
     var body: some View {
         NavigationStack {
@@ -41,7 +43,12 @@ struct MoreView: View {
                             link("doc.plaintext", "Logs", "Frigate, go2rtc and web server") { LogsView() }
                             link("arrow.counterclockwise", "Debug replay", "Play a recording through detection") { ReplayView() }
                             link("person.2", "Users", "Accounts and roles") { UsersView() }
-                            link("doc.badge.gearshape", "Configuration", "Edit Frigate's settings file") { ConfigView() }
+                            // A warning first: a bad edit can stop Frigate.
+                            button("doc.badge.gearshape", "Configuration", "Edit Frigate's settings file") {
+                                confirm = Confirmation(title: "Edit Frigate's settings file?",
+                                                       message: "Changes go straight to Frigate. A mistake can stop cameras recording or stop Frigate from starting. Save a copy first if you're not sure.",
+                                                       button: "Open") { openConfig = true }
+                            }
                         }
                     }
                     MenuSection(title: "Account") {
@@ -66,7 +73,12 @@ struct MoreView: View {
                         }
                     }
                     MenuSection(title: "App") {
+                        setting("circle.lefthalf.filled", "Appearance", "Dark, light or the same as the iPhone") { AppearancePicker() }
+                        setting("drop", "Colour", ThemeColour(rawValue: themeColour)?.title ?? "Purple") { ColourPicker() }
                         link("gearshape", "Settings", "Server address, sign in, playback") { SettingsView() }
+                    }
+                    MenuSection(title: "About") {
+                        link("info.circle", "About FriXplorer", "Version \(AboutView.version)") { AboutView() }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -77,6 +89,7 @@ struct MoreView: View {
             .navigationBarTitleDisplayMode(.large)
             // Also opened from other screens, such as "Objects seen here" on a camera.
             .navigationDestination(isPresented: $router.showObjects) { ObjectsView(embedded: true) }
+            .navigationDestination(isPresented: $openConfig) { ConfigView() }
             .sheet(isPresented: $changingPassword) { PasswordSheet(user: client.username, own: true) }
             .confirmation($confirm)
             .notice($notice)
@@ -87,6 +100,23 @@ struct MoreView: View {
                                          @ViewBuilder destination: @escaping () -> Destination) -> some View {
         NavigationLink { destination() } label: { MenuRow(symbol: symbol, title: title, detail: detail) }
             .buttonStyle(.plain)
+    }
+
+    /// A row with a control on the right instead of an arrow.
+    private func setting<Control: View>(_ symbol: String, _ title: String, _ detail: String,
+                                        @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.accent).frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            control()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private func button(_ symbol: String, _ title: String, _ detail: String, action: @escaping () -> Void) -> some View {

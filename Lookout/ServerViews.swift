@@ -643,7 +643,7 @@ struct ConfigView: View {
             HStack(spacing: 8) {
                 SmallButton(title: "Undo", symbol: "arrow.uturn.backward") { text = saved; problem = nil }.disabled(!dirty)
                 SmallButton(title: "Save", symbol: "square.and.arrow.down") { Task { await save("saveonly") } }.disabled(!dirty || busy)
-                SmallButton(title: "Save and restart", symbol: "power", tint: Color(hex: 0x14082C), fill: Theme.accent) {
+                SmallButton(title: "Save and restart", symbol: "power", tint: Theme.onAccent, fill: Theme.accent) {
                     confirm = Confirmation(title: "Save and restart Frigate?", message: "Recording and detection stop for a moment.",
                                            button: "Save and restart", destructive: false) {
                         Task { await save("restart") }

@@ -5,6 +5,8 @@ import AVFoundation
 struct LookoutApp: App {
     @StateObject private var client = FrigateClient()
     @StateObject private var router = Router()
+    @AppStorage("appearance") private var appearance = "dark"
+    @AppStorage("themeColour") private var themeColour = "purple"
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -13,11 +15,13 @@ struct LookoutApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // A new colour redraws every screen with it.
+                .id(themeColour)
                 .environmentObject(client)
                 .environmentObject(router)
                 .onOpenURL { router.open($0) }
                 .tint(Theme.accent)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         }
     }
 }

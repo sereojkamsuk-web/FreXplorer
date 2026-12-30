@@ -165,7 +165,7 @@ struct TuningView: View {
                     .onChange(of: contrast) { if ready { send("improve_contrast", contrast ? "ON" : "OFF") } }
                 HStack(spacing: 8) {
                     SmallButton(title: "Undo", symbol: "arrow.uturn.backward") { restore() }.disabled(!dirty)
-                    SmallButton(title: "Save", symbol: "checkmark", tint: Color(hex: 0x14082C), fill: Theme.accent) {
+                    SmallButton(title: "Save", symbol: "checkmark", tint: Theme.onAccent, fill: Theme.accent) {
                         Task { await save() }
                     }
                     .disabled(!dirty)

@@ -1,19 +1,84 @@
 import SwiftUI
+import UIKit
 
+/// The five colours the app can be drawn in. Purple is the original look.
+enum ThemeColour: String, CaseIterable, Identifiable {
+    case purple, blue, green, orange, pink
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+
+    /// background, card, selected, line, key, footage, text, muted, accent
+    fileprivate var dark: [UInt32] {
+        switch self {
+        case .purple: [0x0B0A12, 0x171524, 0x241C3A, 0x2A2740, 0x23203A, 0x5B5878, 0xF1EFFA, 0x9895AD, 0xA57CF5]
+        case .blue: [0x0A0D12, 0x151B24, 0x1C283A, 0x273140, 0x202A3A, 0x586478, 0xEFF3FA, 0x959EAD, 0x6BA6FF]
+        case .green: [0x0A120E, 0x15241C, 0x1C3A2A, 0x274033, 0x203A2C, 0x587867, 0xEFFAF4, 0x95ADA0, 0x5FD38D]
+        case .orange: [0x120D0A, 0x241B15, 0x3A291C, 0x403227, 0x3A2B20, 0x786658, 0xFAF4EF, 0xAD9F95, 0xFFA05C]
+        case .pink: [0x120A0E, 0x24151D, 0x3A1C2C, 0x402734, 0x3A202E, 0x785869, 0xFAEFF5, 0xAD95A2, 0xF57CC4]
+        }
+    }
+
+    fileprivate var light: [UInt32] {
+        switch self {
+        case .purple: [0xF4F3F9, 0xFFFFFF, 0xECE6FB, 0xE2DFEC, 0xF0EEF6, 0xCFCBE0, 0x17151F, 0x6B6780, 0x7C4DDB]
+        case .blue: [0xF3F5F9, 0xFFFFFF, 0xE6EEFB, 0xDFE4EC, 0xEEF1F6, 0xCBD3E0, 0x15191F, 0x677180, 0x2F6FDB]
+        case .green: [0xF3F9F6, 0xFFFFFF, 0xE6FBF0, 0xDFECE5, 0xEEF6F2, 0xCBE0D5, 0x151F1A, 0x678073, 0x1E8A4C]
+        case .orange: [0xF9F6F3, 0xFFFFFF, 0xFBEFE6, 0xECE5DF, 0xF6F1EE, 0xE0D4CB, 0x1F1915, 0x807267, 0xC2560C]
+        case .pink: [0xF9F3F6, 0xFFFFFF, 0xFBE6F1, 0xECDFE6, 0xF6EEF2, 0xE0CBD6, 0x1F151A, 0x806774, 0xC2378A]
+        }
+    }
+
+    /// This colour's accent, as it looks in the current appearance (for the colour swatches).
+    var swatch: Color { Theme.dynamic(dark: dark[8], light: light[8]) }
+}
+
+/// Colours of the whole app. They follow the chosen colour and Appearance (dark, light or the iPhone's).
+/// Changing the colour rebuilds the screens (see LookoutApp), so these are read fresh each time.
 enum Theme {
-    static let background = Color(hex: 0x0B0A12)
-    static let card = Color(hex: 0x171524)
-    static let selected = Color(hex: 0x241C3A)
-    static let line = Color(hex: 0x2A2740)
-    static let key = Color(hex: 0x23203A)
-    static let footage = Color(hex: 0x5B5878)
-    static let text = Color(hex: 0xF1EFFA)
-    static let muted = Color(hex: 0x9895AD)
-    static let accent = Color(hex: 0xA57CF5)
-    static let alert = Color(hex: 0xFB923C)
-    static let detection = Color(hex: 0x3B82F6)
-    static let danger = Color(hex: 0xF87171)
-    static let live = Color(hex: 0x86EFAC)
+    static var colour: ThemeColour {
+        ThemeColour(rawValue: UserDefaults.standard.string(forKey: "themeColour") ?? "") ?? .purple
+    }
+
+    static func dynamic(dark: UInt32, light: UInt32) -> Color {
+        Color(UIColor { traits in UIColor(hex: traits.userInterfaceStyle == .light ? light : dark) })
+    }
+
+    private static func pick(_ index: Int) -> Color {
+        Color(UIColor { traits in
+            let set = traits.userInterfaceStyle == .light ? colour.light : colour.dark
+            return UIColor(hex: set[index])
+        })
+    }
+
+    static var background: Color { pick(0) }
+    static var card: Color { pick(1) }
+    static var selected: Color { pick(2) }
+    static var line: Color { pick(3) }
+    static var key: Color { pick(4) }
+    static var footage: Color { pick(5) }
+    static var text: Color { pick(6) }
+    static var muted: Color { pick(7) }
+    static var accent: Color { pick(8) }
+    static var alert: Color { dynamic(dark: 0xFB923C, light: 0xC2410C) }
+    static var detection: Color { dynamic(dark: 0x3B82F6, light: 0x2563EB) }
+    static var danger: Color { dynamic(dark: 0xF87171, light: 0xDC2626) }
+    static var live: Color { dynamic(dark: 0x86EFAC, light: 0x16A34A) }
+    /// Text and icons on an accent fill.
+    static var onAccent: Color {
+        Color(UIColor { traits in
+            traits.userInterfaceStyle == .light ? .white : UIColor(hex: colour.dark[0])
+        })
+    }
+    /// Text and icons on a red fill.
+    static var onDanger: Color { dynamic(dark: 0x1C0606, light: 0xFFFFFF) }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32) {
+        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255,
+                  green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
 }
 
 extension Color {
@@ -31,6 +96,8 @@ extension String {
 extension ReviewItem {
     var isAlert: Bool { severity == "alert" }
     var color: Color { isAlert ? Theme.alert : Theme.detection }
+    /// For tags drawn on top of camera pictures, which stay dark in the light theme too.
+    var pictureColor: Color { isAlert ? Color(hex: 0xFB923C) : Color(hex: 0x3B82F6) }
     var title: String {
         let names = (data?.objects ?? []).map { $0.replacingOccurrences(of: "-verified", with: "") }
         return names.isEmpty ? "Activity" : Array(Set(names)).sorted().joined(separator: ", ").pretty

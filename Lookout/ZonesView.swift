@@ -157,7 +157,7 @@ struct ZonesView: View {
                             .disabled(points.isEmpty)
                         SmallButton(title: "Cancel") { editing = nil; points = [] }
                         Spacer(minLength: 0)
-                        SmallButton(title: "Save", symbol: "checkmark", tint: Color(hex: 0x14082C), fill: Theme.accent) {
+                        SmallButton(title: "Save", symbol: "checkmark", tint: Theme.onAccent, fill: Theme.accent) {
                             Task { await save() }
                         }
                         .disabled(saving || points.count < 3 || name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -288,7 +288,7 @@ struct MotionSearchView: View {
                 Text("Ignore changes below \(Int(threshold))").font(.system(size: 13, weight: .semibold))
                 Slider(value: $threshold, in: 5...120, step: 1)
                 if job.isEmpty {
-                    WideButton(title: "Search", symbol: "viewfinder", fill: Theme.accent, text: Color(hex: 0x14082C)) {
+                    WideButton(title: "Search", symbol: "viewfinder", fill: Theme.accent, text: Theme.onAccent) {
                         Task { await start() }
                     }
                     .disabled(points.count < 3)

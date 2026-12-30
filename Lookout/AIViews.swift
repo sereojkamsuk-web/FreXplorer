@@ -225,7 +225,7 @@ struct ModelsView: View {
                     }
                 }
                 if client.isAdmin {
-                    SmallButton(title: "Train", symbol: "sparkles", tint: Color(hex: 0x14082C), fill: Theme.accent) {
+                    SmallButton(title: "Train", symbol: "sparkles", tint: Theme.onAccent, fill: Theme.accent) {
                         Task {
                             do {
                                 try await client.call("POST", "\(base)/train")
@@ -339,7 +339,7 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: busy ? "stop.fill" : "arrow.up")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Color(hex: 0x14082C))
+                            .foregroundStyle(Theme.onAccent)
                             .frame(width: 40, height: 40)
                             .background(Theme.accent, in: Circle())
                     }

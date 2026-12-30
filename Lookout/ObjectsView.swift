@@ -258,7 +258,7 @@ struct ObjectsView: View {
             Spacer()
             Button { confirmDelete = true } label: {
                 Label("Delete", systemImage: "trash").font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color(hex: 0x1C0606))
+                    .foregroundStyle(Theme.onDanger)
                     .padding(.horizontal, 14).frame(height: 38)
                     .background(Theme.danger, in: RoundedRectangle(cornerRadius: 11))
             }

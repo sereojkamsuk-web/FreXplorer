@@ -308,7 +308,7 @@ struct HistoryView: View {
                 .frame(maxWidth: .infinity)
             Button { Task { await model.preparePlan(client) } } label: {
                 Label("Delete", systemImage: "trash").font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color(hex: 0x1C0606))
+                    .foregroundStyle(Theme.onDanger)
                     .padding(.horizontal, 10).frame(height: 31)
                     .background(Theme.danger, in: RoundedRectangle(cornerRadius: 9))
             }
@@ -469,7 +469,7 @@ struct DeleteSheet: View {
             Text("\(plan.count) segments. Frigate deletes whole segments, so this can be wider than your selection. Snapshots and exported clips are kept.")
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
             Text("This cannot be undone.").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.danger)
-            big("Delete permanently", "trash", Theme.danger, Color(hex: 0x1C0606)) {
+            big("Delete permanently", "trash", Theme.danger, Theme.onDanger) {
                 Task { await model.delete(plan, client, also: Array(also)) }
             }
             big("Cancel", "xmark", Theme.key, Theme.text) { dismiss() }

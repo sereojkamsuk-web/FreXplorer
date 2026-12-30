@@ -23,7 +23,15 @@ struct SettingsView: View {
                         group("STORAGE") { meters }
                     }
                     group("APP") {
-                        row("Appearance", "Screen theme", "Dark")
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("Appearance").font(.system(size: 15, weight: .semibold))
+                                Text("Screen theme").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                            }
+                            Spacer()
+                            AppearancePicker()
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 8)
                         HStack {
                             VStack(alignment: .leading) {
                                 Text("Playback").font(.system(size: 15, weight: .semibold))
