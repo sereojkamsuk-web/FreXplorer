@@ -16,6 +16,7 @@ struct HistoryView: View {
     @State private var recordedDays: Set<String> = []
     @State private var notice: String?
     @State private var visible = false
+    @State private var screenWidth: CGFloat = 393
 
     private let second = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var ticks = 0
@@ -23,11 +24,17 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 8) {
             header
-            video.frame(height: 300).background(.black)
+            // As tall as the video itself (no black bands on a wide camera), at most 300 for a tall doorbell.
+            video.frame(height: videoHeight).background(.black)
             panel.padding(.horizontal, 8)
             eventList
         }
         .background(Theme.background.ignoresSafeArea())
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { screenWidth = geo.size.width }
+                .onChange(of: geo.size.width) { screenWidth = geo.size.width }
+        })
         .onAppear {
             visible = true
             if let jump = router.jump { follow(jump) }
@@ -72,6 +79,12 @@ struct HistoryView: View {
             let days = ((try? await client.json("api/recordings/summary", q)) ?? .null).object
             recordedDays = Set(days.filter { $0.value.bool ?? true }.map(\.key))
         }
+    }
+
+    private var videoHeight: CGFloat {
+        let w = client.config["cameras"][model.camera]["detect"]["width"].double ?? 16
+        let h = client.config["cameras"][model.camera]["detect"]["height"].double ?? 9
+        return min(300, (screenWidth * CGFloat(h / max(w, 1))).rounded())
     }
 
     private func follow(_ jump: Router.Jump) {
