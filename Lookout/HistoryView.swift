@@ -29,7 +29,7 @@ struct HistoryView: View {
             video
                 .frame(width: videoWidth, height: videoHeight)
                 .background(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .frame(maxWidth: .infinity)
             panel.padding(.horizontal, 8)
             eventList

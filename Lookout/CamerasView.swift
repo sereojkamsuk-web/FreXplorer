@@ -122,8 +122,8 @@ struct CamerasView: View {
         return NavigationLink { LiveView(camera: camera) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 sized(tilePicture(camera), height: height, ratio: singleColumn ? aspect(camera) : 16 / 10)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(state.trouble ? Theme.danger : state.active ? Theme.accent : Theme.line, lineWidth: 1.5))
                     .opacity(isOn(camera) ? 1 : 0.45)
                 VStack(alignment: .leading, spacing: 2) {
@@ -226,8 +226,8 @@ struct CamerasView: View {
                     Theme.card
                     Image(systemName: "square.grid.3x3.fill").font(.system(size: 30)).foregroundStyle(Theme.accent)
                 }, height: height, ratio: 16 / 10)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line, lineWidth: 1.5))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line, lineWidth: 1.5))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Birdseye").font(.system(size: 15, weight: .semibold))
                     Text("All cameras in one picture").font(.system(size: 12)).foregroundStyle(Theme.muted)

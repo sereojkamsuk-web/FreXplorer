@@ -62,7 +62,7 @@ struct LiveView: View {
             LiveVideo(live: live, camera: camera, paused: paused)
                 .frame(width: videoWidth, height: videoHeight)
                 .background(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .frame(maxWidth: .infinity)
             actions
             if live.phase == .failed {

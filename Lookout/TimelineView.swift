@@ -452,8 +452,8 @@ struct TimelineView: View {
             .overlay(alignment: .topLeading) {
                 if let happening { tag(happening.title, color: happening.pictureColor, dot: true) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(happening?.color ?? Theme.line, lineWidth: 1.5))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(happening?.color ?? Theme.line, lineWidth: 1.5))
             .contentShape(Rectangle())
             // Opens the camera in History at the same moment.
             .onTapGesture { router.history(camera: camera, at: model.isLive ? nil : model.center) }
