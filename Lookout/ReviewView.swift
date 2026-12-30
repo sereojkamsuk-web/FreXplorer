@@ -59,24 +59,25 @@ struct ReviewView: View {
             .navigationTitle("Review")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if severity != "motion" && !items.isEmpty {
-                        Button(picking ? "Done" : "Select") { picking.toggle(); picked = [] }
+                if picking {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { picking = false; picked = [] }
                     }
-                    if severity != "motion" {
-                        // Two-tone pill: what it is, then whether it's on.
-                        Button { showReviewed.toggle() } label: {
-                            HStack(spacing: 6) {
-                                Text("Show reviewed").foregroundStyle(Theme.text)
-                                Text(showReviewed ? "On" : "Off").foregroundStyle(showReviewed ? Theme.accent : Theme.muted)
-                            }
-                            .font(.system(size: 15, weight: .medium))
-                            .fixedSize()
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // One glass bar, with room between the three buttons.
+                    HStack(spacing: 18) {
+                        if severity != "motion" {
+                            Button { showReviewed.toggle() } label: { ReviewMark(filled: showReviewed) }
+                                .accessibilityLabel("Show reviewed")
+                                .accessibilityValue(showReviewed ? "On" : "Off")
+                            Button { askMarkAll() } label: { ReviewMark(double: true) }
+                                .disabled(fresh.isEmpty)
+                                .accessibilityLabel("Mark all reviewed")
                         }
-                        .accessibilityLabel(showReviewed ? "Hide reviewed items" : "Show reviewed items")
+                        Button { choosingDay = true } label: { Image(systemName: "calendar") }
+                            .accessibilityLabel("Choose day")
                     }
-                    Button { choosingDay = true } label: { Image(systemName: "calendar") }
-                        .accessibilityLabel("Choose day")
                 }
             }
             .navigationDestination(for: String.self) { id in
@@ -146,15 +147,28 @@ struct ReviewView: View {
         .padding(.horizontal, 16)
     }
 
+    /// Shown items not yet reviewed.
+    private var fresh: [String] { items.filter { $0.has_been_reviewed != true }.map(\.id) }
+
+    /// For the chosen items only; marking everything is the double tick in the top bar.
     @ViewBuilder private var markButton: some View {
-        let base = picking && !picked.isEmpty ? chosen : items
-        let fresh = base.filter { $0.has_been_reviewed != true }.map(\.id)
-        if picking && !picked.isEmpty && fresh.isEmpty {
-            SmallButton(title: "Mark as new", symbol: "arrow.uturn.backward") { Task { await mark(Array(picked), false) } }
-        } else if !fresh.isEmpty {
-            SmallButton(title: picking && !picked.isEmpty ? "Mark reviewed" : "Mark all reviewed", symbol: "checkmark") {
-                Task { await mark(fresh, true) }
+        if picking && !picked.isEmpty {
+            let new = chosen.filter { $0.has_been_reviewed != true }.map(\.id)
+            if new.isEmpty {
+                SmallButton(title: "Mark as new", symbol: "arrow.uturn.backward") { Task { await mark(Array(picked), false) } }
+            } else {
+                SmallButton(title: "Mark reviewed", symbol: "checkmark") { Task { await mark(new, true) } }
             }
+        }
+    }
+
+    private func askMarkAll() {
+        let ids = fresh
+        guard !ids.isEmpty else { return }
+        confirm = Confirmation(title: ids.count == 1 ? "Mark 1 item reviewed?" : "Mark all \(ids.count) reviewed?",
+                               message: "You can still see them with Show reviewed.",
+                               button: "Mark reviewed", destructive: false) {
+            Task { await mark(ids, true) }
         }
     }
 
@@ -175,6 +189,9 @@ struct ReviewView: View {
                         }
                     }
                     .contextMenu {
+                        if !picking {
+                            Button("Select", systemImage: "checkmark.circle") { picking = true; picked = [item.id] }
+                        }
                         Button("Show in history", systemImage: "film") { router.history(camera: item.camera, at: item.start_time - 3) }
                         if item.has_been_reviewed == true {
                             Button("Mark as new", systemImage: "arrow.uturn.backward") { Task { await mark([item.id], false) } }
@@ -379,5 +396,47 @@ struct ReviewPlayer: View {
             }
         }
         .onDisappear { player.pause() }
+    }
+}
+
+/// The Review bar's buttons: a ring with one tick (show reviewed) or two (mark all reviewed).
+/// The long stroke breaks out of the ring at the top right, with a gap cut where it crosses.
+struct ReviewMark: View {
+    var double = false
+    var filled = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Canvas { context, size in
+            let k = min(size.width, size.height) / 30
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: y * k) }
+            func line(_ points: [(CGFloat, CGFloat)]) -> Path {
+                var path = Path()
+                path.addLines(points.map { point($0.0, $0.1) })
+                return path
+            }
+            let ring = Path(ellipseIn: CGRect(x: 3 * k, y: 6 * k, width: 20 * k, height: 20 * k))
+            let long = double ? line([(11.2, 19.8), (12, 20.6), (26, 5.6)]) : line([(8, 16.4), (11.6, 20.1), (24.5, 5.6)])
+            let short = line([(5.6, 16.6), (8.8, 19.9), (18.6, 9.4)])
+            let round = { (width: CGFloat) in StrokeStyle(lineWidth: width * k, lineCap: .round, lineJoin: .round) }
+            let accent = Theme.accent
+
+            context.drawLayer { layer in
+                if filled { layer.fill(ring, with: .color(accent)) } else { layer.stroke(ring, with: .color(accent), lineWidth: 2 * k) }
+                layer.blendMode = .destinationOut
+                layer.stroke(long, with: .color(.black), style: round(6.5))
+            }
+            if double { context.stroke(short, with: .color(accent), style: round(2.4)) }
+            context.stroke(long, with: .color(accent), style: round(double ? 2.4 : 2.6))
+            if filled {
+                // Inside a filled ring the tick is dark, so it still shows.
+                context.drawLayer { layer in
+                    layer.clip(to: ring)
+                    layer.stroke(long, with: .color(Theme.background), style: round(2.6))
+                }
+            }
+        }
+        .frame(width: 28, height: 28)
+        .opacity(enabled ? 1 : 0.38)
     }
 }
