@@ -4,6 +4,7 @@ struct CamerasView: View {
     @EnvironmentObject var client: FrigateClient
     @EnvironmentObject var socket: FrigateSocket
     @EnvironmentObject var router: Router
+    @State private var addingServer = false
     @State private var items: [ReviewItem] = []
     @State private var ordering = false
     @AppStorage("singleColumn") private var singleColumn = false
@@ -41,14 +42,25 @@ struct CamerasView: View {
             // Real bar buttons: on iOS 26 a hidden navigation bar still swallows taps at the top.
             // The server's name; with two or more servers, the round button on the left switches.
             .navigationTitle(client.serverName)
+            .sheet(isPresented: $addingServer) {
+                NavigationStack {
+                    ServerForm(entry: nil)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { addingServer = false } }
+                        }
+                }
+            }
             // iOS's own big title, on the same line as the bar buttons: no empty row above it.
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
-                if client.servers.count > 1 {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { Task { await client.switchToNext() } } label: { Image(systemName: "arrow.left.arrow.right") }
-                            .accessibilityLabel("Switch server")
+                // Always there: switches to the next server, or with only one, adds another.
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        if client.servers.count > 1 { Task { await client.switchToNext() } } else { addingServer = true }
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right")
                     }
+                    .accessibilityLabel(client.servers.count > 1 ? "Switch server" : "Add a server")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { gridVideo.toggle() } label: {
