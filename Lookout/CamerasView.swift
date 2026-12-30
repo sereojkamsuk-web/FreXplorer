@@ -53,15 +53,8 @@ struct CamerasView: View {
             // iOS's own big title, on the same line as the bar buttons: no empty row above it.
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
-                // Always there: switches to the next server, or with only one, adds another.
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        if client.servers.count > 1 { Task { await client.switchToNext() } } else { addingServer = true }
-                    } label: {
-                        Image(systemName: "arrow.left.arrow.right")
-                    }
-                    .accessibilityLabel(client.servers.count > 1 ? "Switch server" : "Add a server")
-                }
+                // One glass group on the right. A separate button on the left of the big title gets moved
+                // by iOS 26 into a "•••" overflow menu, so the switch button is the group's last button.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { gridVideo.toggle() } label: {
                         Image(systemName: gridVideo ? "photo" : "play.rectangle")
@@ -73,6 +66,13 @@ struct CamerasView: View {
                         Image(systemName: singleColumn ? "square.grid.2x2" : "rectangle.grid.1x2")
                     }
                     .accessibilityLabel("Change layout")
+                    // Switches to the next server, or with only one, adds another.
+                    Button {
+                        if client.servers.count > 1 { Task { await client.switchToNext() } } else { addingServer = true }
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                    }
+                    .accessibilityLabel(client.servers.count > 1 ? "Switch server" : "Add a server")
                 }
             }
             .sheet(isPresented: $ordering) { OrderSheet() }
