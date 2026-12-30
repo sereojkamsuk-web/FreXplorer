@@ -56,17 +56,15 @@ struct ReviewView: View {
                 }
             }
             .background(Theme.background.ignoresSafeArea())
+            .modifier(SoftTopEdge())
             .navigationTitle("Review")
-            .navigationBarTitleDisplayMode(.large)
+            // iOS's own big title, on the same line as the bar buttons, like Cameras.
+            .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
-                if picking {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Done") { picking = false; picked = [] }
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     // One glass bar, with room between the three buttons.
                     HStack(spacing: 18) {
+                        if picking { Button("Done") { picking = false; picked = [] } }
                         if severity != "motion" {
                             Button { showReviewed.toggle() } label: { ReviewMark(filled: showReviewed) }
                                 .accessibilityLabel("Show reviewed")
