@@ -40,11 +40,10 @@ struct CamerasView: View {
             .modifier(SoftTopEdge())
             .background(Theme.background.ignoresSafeArea())
             // Real bar buttons: on iOS 26 a hidden navigation bar still swallows taps at the top.
-            // The bar's own title is empty: the round switch button and the server's name are drawn
-            // together as one leading item. With iOS's big title, iOS moved a separate leading button
-            // into a "•••" overflow menu.
-            .navigationTitle("")
-            .toolbarTitleDisplayMode(.inline)
+            // The server's name as iOS's own big title, on the same line as the bar buttons.
+            // Every button sits in the one group on the right: iOS 26 hid a separate button on the left.
+            .navigationTitle(client.serverName)
+            .toolbarTitleDisplayMode(.inlineLarge)
             .sheet(isPresented: $addingServer) {
                 NavigationStack {
                     ServerForm(entry: nil)
@@ -54,23 +53,37 @@ struct CamerasView: View {
                 }
             }
             .toolbar {
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .topBarLeading) { header }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .topBarLeading) { header }
-                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { gridVideo.toggle() } label: {
                         Image(systemName: gridVideo ? "photo" : "play.rectangle")
                     }
                     .accessibilityLabel(gridVideo ? "Show pictures" : "Show live video")
-                    Button { ordering = true } label: { Image(systemName: "arrow.up.arrow.down") }
-                        .accessibilityLabel("Change places")
-                    Button { singleColumn.toggle() } label: {
+                    // One menu for the view: grid or column, and sorting the cameras.
+                    Menu {
+                        Section("Layout") {
+                            Picker("Layout", selection: $singleColumn) {
+                                Label("Grid", systemImage: "square.grid.2x2").tag(false)
+                                Label("Column", systemImage: "rectangle.grid.1x2").tag(true)
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                        }
+                        Section {
+                            Button { ordering = true } label: {
+                                Label("Sort", systemImage: "arrow.up.arrow.down")
+                            }
+                        }
+                    } label: {
                         Image(systemName: singleColumn ? "square.grid.2x2" : "rectangle.grid.1x2")
                     }
-                    .accessibilityLabel("Change layout")
+                    .accessibilityLabel("View")
+                    // Switches to the next server, or with only one, adds another.
+                    Button {
+                        if client.servers.count > 1 { Task { await client.switchToNext() } } else { addingServer = true }
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                    }
+                    .accessibilityLabel(client.servers.count > 1 ? "Switch server" : "Add a server")
                 }
             }
             .sheet(isPresented: $ordering) { OrderSheet() }
@@ -83,32 +96,6 @@ struct CamerasView: View {
                     try? await Task.sleep(for: .seconds(socket.linked ? 60 : 10))
                 }
             }
-        }
-    }
-
-    /// Round switch button, then the server's name as the big title.
-    /// With two or more servers the button switches to the next; with one, it adds another.
-    private var header: some View {
-        HStack(spacing: 10) {
-            Button {
-                if client.servers.count > 1 { Task { await client.switchToNext() } } else { addingServer = true }
-            } label: {
-                Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-                    .modifier(GlassCircle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(client.servers.count > 1 ? "Switch server" : "Add a server")
-            Text(client.serverName)
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(maxWidth: 190, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -306,7 +293,7 @@ struct OrderSheet: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Change places")
+            .navigationTitle("Sort")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -346,18 +333,5 @@ struct GridLive: View {
                 live.start(client, stream: stream, muted: true)
             }
             .onDisappear { live.stop() }
-    }
-}
-
-/// Liquid Glass circle on iOS 26, like the bar's own buttons; the app's card colour before.
-struct GlassCircle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: Circle())
-        } else {
-            content
-                .background(Theme.card, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.line))
-        }
     }
 }
