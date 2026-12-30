@@ -540,7 +540,7 @@ struct PasswordSheet: View {
             try await client.call("PUT", "api/users/\(user)/password", body)
             if own {
                 client.password = fresh
-                Keychain.save(fresh)
+                Keychain.save(fresh, account: client.activeID)
             }
             dismiss()
         } catch { problem = error.localizedDescription }

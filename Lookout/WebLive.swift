@@ -33,6 +33,8 @@ final class WebLive: NSObject, ObservableObject {
         config.allowsAirPlayForMediaPlayback = false
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
+        // Reaches a server with its own certificate (port 8971) once the person trusted it.
+        webView.navigationDelegate = TrustingNavigation.shared
         webView.configuration.userContentController.add(MessageRelay(self), name: "live")
         webView.isOpaque = false
         webView.backgroundColor = .black

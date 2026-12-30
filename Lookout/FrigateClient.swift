@@ -76,6 +76,11 @@ final class FrigateClient: ObservableObject {
     /// Object labels the server has seen.
     @Published var labels: [String] = []
     let socket = FrigateSocket()
+    /// Every server the app knows, and which one is in use.
+    @Published var servers: [ServerEntry] = FrigateClient.storedServers()
+    @Published var activeID = UserDefaults.standard.string(forKey: "activeServer") ?? ""
+    /// A server certificate waiting for the person to trust it.
+    @Published var trustRequest: TrustRequest?
 
     private(set) var base: URL?
     private var relabel: [String: Bool] = [:]
@@ -87,8 +92,123 @@ final class FrigateClient: ObservableObject {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 20
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: c)
+        // Trusts Frigate's own certificate on port 8971 once the person agreed to it.
+        return URLSession(configuration: c, delegate: CertificateTrust.shared, delegateQueue: nil)
     }()
+
+    init() {
+        // The one server from before servers had names: it becomes "Home".
+        if servers.isEmpty, !homeURL.isEmpty {
+            let first = ServerEntry(name: "Home", home: homeURL, away: awayURL, user: username)
+            Keychain.save(password, account: first.id)
+            if let order = UserDefaults.standard.stringArray(forKey: "cameraOrder") {
+                UserDefaults.standard.set(order, forKey: "cameraOrder.\(first.id)")
+            }
+            servers = [first]
+            activeID = first.id
+            storeServers()
+        }
+        if let current = servers.first(where: { $0.id == activeID }) ?? servers.first { load(current) }
+    }
+
+    // MARK: Servers
+
+    /// The Cameras title.
+    var serverName: String { servers.first { $0.id == activeID }?.title ?? "Cameras" }
+
+    nonisolated private static func storedServers() -> [ServerEntry] {
+        guard let data = UserDefaults.standard.data(forKey: "servers") else { return [] }
+        return (try? JSONDecoder().decode([ServerEntry].self, from: data)) ?? []
+    }
+
+    private func storeServers() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(servers), forKey: "servers")
+        UserDefaults.standard.set(activeID, forKey: "activeServer")
+    }
+
+    private func load(_ entry: ServerEntry) {
+        homeURL = entry.home
+        awayURL = entry.away
+        username = entry.user
+        password = Keychain.read(account: entry.id)
+        activeID = entry.id
+        UserDefaults.standard.set(activeID, forKey: "activeServer")
+    }
+
+    /// Keeps what is typed now in the server in use (or makes the first one).
+    private func storeCurrent() {
+        if let i = servers.firstIndex(where: { $0.id == activeID }) {
+            servers[i].home = homeURL
+            servers[i].away = awayURL
+            servers[i].user = username
+        } else {
+            let first = ServerEntry(name: "Home", home: homeURL, away: awayURL, user: username)
+            servers.append(first)
+            activeID = first.id
+        }
+        Keychain.save(password, account: activeID)
+        storeServers()
+    }
+
+    func saveServer(_ entry: ServerEntry, password: String) {
+        if let i = servers.firstIndex(where: { $0.id == entry.id }) { servers[i] = entry } else { servers.append(entry) }
+        Keychain.save(password, account: entry.id)
+        storeServers()
+    }
+
+    /// Changes to another server and connects to it.
+    func use(_ entry: ServerEntry) async {
+        socket.stop()
+        clearCookies()
+        cameras = []
+        config = .null
+        groups = []
+        labels = []
+        relabel = [:]
+        silentRecordings = []
+        load(entry)
+        await connect()
+    }
+
+    /// The round button on Cameras: the next server in the list.
+    func switchToNext() async {
+        guard servers.count > 1 else { return }
+        let i = servers.firstIndex { $0.id == activeID } ?? -1
+        await use(servers[(i + 1) % servers.count])
+    }
+
+    func removeServer(_ entry: ServerEntry) async {
+        servers.removeAll { $0.id == entry.id }
+        Keychain.delete(account: entry.id)
+        UserDefaults.standard.removeObject(forKey: "cameraOrder.\(entry.id)")
+        if entry.id == activeID {
+            if let next = servers.first {
+                storeServers()
+                await use(next)
+                return
+            }
+            disconnect()
+            activeID = ""
+            homeURL = ""
+            awayURL = ""
+            username = ""
+            password = ""
+        }
+        storeServers()
+    }
+
+    /// The person trusted the certificate they were shown: remember it and connect again.
+    func trustCertificate(_ request: TrustRequest) async {
+        CertificateTrust.shared.trust(request)
+        trustRequest = nil
+        await connect()
+    }
+
+    private func clearCookies() {
+        session.configuration.httpCookieStorage?.cookies?.forEach {
+            session.configuration.httpCookieStorage?.deleteCookie($0)
+        }
+    }
 
     func connect() async {
         error = nil
@@ -96,7 +216,7 @@ final class FrigateClient: ObservableObject {
         defaults.set(homeURL, forKey: "home")
         defaults.set(awayURL, forKey: "away")
         defaults.set(username, forKey: "user")
-        Keychain.save(password)
+        storeCurrent()
 
         var last = "Enter a server address."
         for text in [homeURL, awayURL] {
@@ -132,8 +252,16 @@ final class FrigateClient: ObservableObject {
                 let profile: Profile? = try? await get("api/profile")
                 isAdmin = profile?.role == "admin"
                 isConnected = true
+                // Signed in now, so the live updates can connect (also after a server switch).
+                socket.start(self)
                 return
             } catch {
+                // Frigate's own certificate (port 8971): ask once, then try again.
+                if let request = CertificateTrust.shared.unknown(for: url) {
+                    trustRequest = request
+                    self.error = "Trust the server's certificate to connect."
+                    return
+                }
                 last = error.localizedDescription
             }
         }
@@ -177,7 +305,7 @@ final class FrigateClient: ObservableObject {
 
     /// Back to the order set in the server's configuration.
     func resetOrder() {
-        UserDefaults.standard.removeObject(forKey: "cameraOrder")
+        UserDefaults.standard.removeObject(forKey: "cameraOrder.\(activeID)")
         let table: [String: JSON] = config["cameras"].object
         func rank(_ name: String) -> Double { table[name]?["ui"]["order"].double ?? 0 }
         cameras = cameras.sorted { (a: String, b: String) -> Bool in
@@ -188,11 +316,11 @@ final class FrigateClient: ObservableObject {
 
     func saveOrder(_ list: [String]) {
         cameras = list
-        UserDefaults.standard.set(list, forKey: "cameraOrder")
+        UserDefaults.standard.set(list, forKey: "cameraOrder.\(activeID)")
     }
 
     private func applySavedOrder(_ list: [String]) -> [String] {
-        let saved = UserDefaults.standard.stringArray(forKey: "cameraOrder") ?? []
+        let saved = UserDefaults.standard.stringArray(forKey: "cameraOrder.\(activeID)") ?? []
         let rank = { (camera: String) -> Int in saved.firstIndex(of: camera) ?? saved.count + (list.firstIndex(of: camera) ?? 0) }
         return list.sorted { rank($0) < rank($1) }
     }
@@ -343,7 +471,11 @@ final class FrigateClient: ObservableObject {
 
     // MARK: Video
 
-    func playerItem(_ url: URL) -> AVPlayerItem {
+    func playerItem(_ url: URL) async -> AVPlayerItem {
+        // iOS's player can't reach a server with its own certificate, so it goes through the local proxy.
+        if CertificateTrust.shared.isOwnCertificate(url), let local = await proxy.localURL(for: url) {
+            return AVPlayerItem(url: local)
+        }
         let cookies = session.configuration.httpCookieStorage?.cookies(for: url) ?? []
         return AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies]))
     }
@@ -360,7 +492,7 @@ final class FrigateClient: ObservableObject {
         if await needsRelabel(camera: camera, playlist: remote), let local = await proxy.localURL(for: remote) {
             return AVPlayerItem(url: local)
         }
-        return playerItem(remote)
+        return await playerItem(remote)
     }
 
     /// Frigate's video server fails the first piece of a recording when a camera's sound
@@ -413,15 +545,26 @@ enum Keychain {
          kSecAttrAccount as String: "frigate"]
     }
 
-    static func save(_ value: String) {
-        SecItemDelete(query as CFDictionary)
+    /// One password per server, under the server's id ("frigate" was the only one before).
+    private static func entry(_ account: String) -> [String: Any] {
         var item = query
+        item[kSecAttrAccount as String] = account
+        return item
+    }
+
+    static func save(_ value: String, account: String = "frigate") {
+        SecItemDelete(entry(account) as CFDictionary)
+        var item = entry(account)
         item[kSecValueData as String] = Data(value.utf8)
         SecItemAdd(item as CFDictionary, nil)
     }
 
-    static func read() -> String {
-        var item = query
+    static func delete(account: String) {
+        SecItemDelete(entry(account) as CFDictionary)
+    }
+
+    static func read(account: String = "frigate") -> String {
+        var item = entry(account)
         item[kSecReturnData as String] = true
         var out: AnyObject?
         guard SecItemCopyMatching(item as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return "" }

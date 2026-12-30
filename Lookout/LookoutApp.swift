@@ -15,8 +15,16 @@ struct LookoutApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                // A new colour redraws every screen with it.
-                .id(themeColour)
+                // A new colour or another server redraws every screen.
+                .id("\(themeColour)|\(client.activeID)")
+                .alert("Trust this server?", isPresented: Binding(get: { client.trustRequest != nil },
+                                                                 set: { if !$0 { client.trustRequest = nil } }),
+                       presenting: client.trustRequest) { request in
+                    Button("Cancel", role: .cancel) {}
+                    Button("Trust") { Task { await client.trustCertificate(request) } }
+                } message: { request in
+                    Text("\(request.host) uses its own security certificate, the kind Frigate makes for itself. Only trust it if this is your server.\n\n\(request.rows)")
+                }
                 .environmentObject(client)
                 .environmentObject(router)
                 .onOpenURL { router.open($0) }

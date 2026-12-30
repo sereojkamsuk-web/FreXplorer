@@ -25,9 +25,12 @@ struct HistoryView: View {
         VStack(spacing: 8) {
             header
             // As tall as the video itself (no black bands on a wide camera), at most 300 for a tall doorbell.
-            video.frame(height: videoHeight).background(.black)
+            // The rounded box is the picture itself: a tall doorbell is narrower and centred, with no black bands.
+            video
+                .frame(width: videoWidth, height: videoHeight)
+                .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
             panel.padding(.horizontal, 8)
             eventList
         }
@@ -82,6 +85,15 @@ struct HistoryView: View {
             recordedDays = Set(days.filter { $0.value.bool ?? true }.map(\.key))
         }
     }
+
+    /// The camera's width / height (a tall doorbell is below 1).
+    private var videoAspect: CGFloat {
+        let w = client.config["cameras"][model.camera]["detect"]["width"].double ?? 16
+        let h = client.config["cameras"][model.camera]["detect"]["height"].double ?? 9
+        return CGFloat(w / max(h, 1))
+    }
+
+    private var videoWidth: CGFloat { min(screenWidth - 16, (videoHeight * videoAspect).rounded()) }
 
     private var videoHeight: CGFloat {
         let w = client.config["cameras"][model.camera]["detect"]["width"].double ?? 16

@@ -40,6 +40,15 @@ struct LiveView: View {
         }
     }
 
+    /// The camera's width / height (a tall doorbell is below 1).
+    private var videoAspect: CGFloat {
+        let w = client.config["cameras"][camera]["detect"]["width"].double ?? 16
+        let h = client.config["cameras"][camera]["detect"]["height"].double ?? 9
+        return CGFloat(w / max(h, 1))
+    }
+
+    private var videoWidth: CGFloat { min(screenWidth - 16, (videoHeight * videoAspect).rounded()) }
+
     private var videoHeight: CGFloat {
         let w = client.config["cameras"][camera]["detect"]["width"].double ?? 16
         let h = client.config["cameras"][camera]["detect"]["height"].double ?? 9
@@ -49,11 +58,12 @@ struct LiveView: View {
     var body: some View {
         VStack(spacing: 18) {
             // Rounded like the tiles, 8 points in, as tall as the camera's picture (at most 300).
+            // The rounded box is the picture itself: a tall doorbell is narrower and centred, with no black bands.
             LiveVideo(live: live, camera: camera, paused: paused)
-                .frame(height: videoHeight)
+                .frame(width: videoWidth, height: videoHeight)
                 .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity)
             actions
             if live.phase == .failed {
                 Text("Live video did not start, so still pictures are shown. Tap \(stream.label) and choose Reconnect to try again.")

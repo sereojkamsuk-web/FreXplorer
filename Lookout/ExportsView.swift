@@ -350,7 +350,7 @@ struct ExportPlayer: View {
         }
         .task {
             if let url = try? client.url(path) {
-                player.replaceCurrentItem(with: client.playerItem(url))
+                player.replaceCurrentItem(with: await client.playerItem(url))
                 player.play()
             }
         }

@@ -39,10 +39,17 @@ struct CamerasView: View {
             .modifier(SoftTopEdge())
             .background(Theme.background.ignoresSafeArea())
             // Real bar buttons: on iOS 26 a hidden navigation bar still swallows taps at the top.
-            .navigationTitle("Cameras")
+            // The server's name; with two or more servers, the round button on the left switches.
+            .navigationTitle(client.serverName)
             // iOS's own big title, on the same line as the bar buttons: no empty row above it.
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
+                if client.servers.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { Task { await client.switchToNext() } } label: { Image(systemName: "arrow.left.arrow.right") }
+                            .accessibilityLabel("Switch server")
+                    }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { gridVideo.toggle() } label: {
                         Image(systemName: gridVideo ? "photo" : "play.rectangle")

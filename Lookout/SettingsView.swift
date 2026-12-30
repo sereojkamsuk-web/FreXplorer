@@ -13,7 +13,8 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     group("SERVER") {
                         NavigationLink { ConnectionView() } label: {
-                            row("Connection", "Home address and away address", client.isAdmin ? "Admin" : "Viewer")
+                            row("Servers", client.servers.count > 1 ? "\(client.serverName) and \(client.servers.count - 1) more" : client.serverName,
+                                client.isAdmin ? "Admin" : "Viewer")
                         }
                         .buttonStyle(.plain)
                         row("Frigate \(stats?.service?.version?.components(separatedBy: "-").first ?? "")",
@@ -119,32 +120,3 @@ struct SettingsView: View {
     }
 }
 
-struct ConnectionView: View {
-    @EnvironmentObject var client: FrigateClient
-    @State private var busy = false
-
-    var body: some View {
-        Form {
-            Section("Addresses") {
-                TextField("Home, e.g. http://192.168.1.10:5000", text: $client.homeURL)
-                TextField("Away (optional)", text: $client.awayURL)
-            }
-            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Section("Login (leave empty for port 5000)") {
-                TextField("User", text: $client.username)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Password", text: $client.password)
-            }
-            Section {
-                Button(client.isConnected ? "Reconnect" : "Connect") {
-                    Task { busy = true; await client.connect(); busy = false }
-                }
-                .disabled(busy)
-                if client.isConnected { Button("Sign out", role: .destructive) { client.disconnect() } }
-                if busy { ProgressView() }
-                if let error = client.error { Text(error).foregroundStyle(Theme.danger) }
-            }
-        }
-        .navigationTitle("Connection")
-    }
-}
