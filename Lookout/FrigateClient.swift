@@ -217,6 +217,9 @@ final class FrigateClient: ObservableObject {
         defaults.set(awayURL, forKey: "away")
         defaults.set(username, forKey: "user")
         storeCurrent()
+        // The widget gets the server and sign-in straight away, even before this connects.
+        WidgetShare.save(home: homeURL, away: awayURL, user: username, password: password, cameras: [], titles: [:],
+                         server: servers.first { $0.id == activeID }?.title ?? "")
 
         var last = "Enter a server address."
         for text in [homeURL, awayURL] {

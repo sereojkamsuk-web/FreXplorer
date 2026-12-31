@@ -7,10 +7,8 @@ import UIKit
 
 struct CameraOptions: DynamicOptionsProvider {
     func results() async throws -> [String] {
-        let shared = WidgetStore.defaults
-        let cameras = shared?.stringArray(forKey: "cameras") ?? []
-        let titles = shared?.dictionary(forKey: "titles") as? [String: String] ?? [:]
-        return ["All cameras"] + cameras.map { titles[$0] ?? $0.prettyName }
+        let list = WidgetStore.cameraList()
+        return ["All cameras"] + list.cameras.map { list.titles[$0] ?? $0.prettyName }
     }
 }
 
@@ -56,6 +54,15 @@ enum Loader {
         let camera = settings.camera(named: configuration.camera)
         do {
             try await client.connect()
+            if settings.source != "address" { WidgetStore.reportSeen(settings.source) }
+            // With its own address, the widget lists the cameras itself for its settings.
+            if settings.source == "address", let config = try? await client.json("api/config") as? [String: Any],
+               let cameras = config["cameras"] as? [String: Any] {
+                WidgetStore.ownCameras = cameras.keys.sorted()
+                WidgetStore.ownTitles = cameras.reduce(into: [:]) { titles, item in
+                    if let name = (item.value as? [String: Any])?["friendly_name"] as? String, !name.isEmpty { titles[item.key] = name }
+                }
+            }
             var query = ["limit": "20", "severity": "alert", "after": String(Int(Date().timeIntervalSince1970 - 86400))]
             if let camera { query["cameras"] = camera }
             let items = (try await client.json("api/review", query) as? [[String: Any]]) ?? []

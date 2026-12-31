@@ -5,6 +5,7 @@ struct AboutView: View {
     @EnvironmentObject var client: FrigateClient
     @Environment(\.openURL) private var openURL
     @State private var stats: ServerStats?
+    @State private var widgetSharing = WidgetShare.sharing
 
     static var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -39,9 +40,15 @@ struct AboutView: View {
                 info("Frigate", frigate)
                 info("Server", server)
                 info("Signed in as", client.signedInUser)
-                info("Cameras", "\(client.cameras.count)", last: true)
+                info("Cameras", "\(client.cameras.count)")
+                widgetRow
             }
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
+            Text(widgetSharing
+                 ? "The widget uses this server and sign-in, at home and away, the same as the app."
+                 : "This install can't share the sign-in with the widget. Edit the widget and fill in Server address with an address that needs no sign-in, such as http://192.168.0.226:5000.")
+                .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                .padding(.horizontal, 14).padding(.top, -8)
 
             VStack(spacing: 0) {
                 link("Frigate documentation", "https://docs.frigate.video")
@@ -54,7 +61,25 @@ struct AboutView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         }
-        .task { stats = try? await client.stats() }
+        .task {
+            stats = try? await client.stats()
+            // The widget reports back after it reads the app's settings, which takes a moment.
+            try? await Task.sleep(for: .seconds(4))
+            widgetSharing = WidgetShare.sharing
+        }
+    }
+
+    /// Whether the Home Screen and CarPlay widget can use the app's server and sign-in.
+    private var widgetRow: some View {
+        HStack {
+            Text("Widget").foregroundStyle(Theme.text)
+            Spacer()
+            Circle().fill(widgetSharing ? Theme.online : Color.orange).frame(width: 8, height: 8)
+            Text(widgetSharing ? "Sharing with the app" : "Using its own address").foregroundStyle(Theme.muted).lineLimit(1)
+        }
+        .font(.system(size: 15))
+        .padding(.horizontal, 14).padding(.vertical, 13)
+        .accessibilityElement(children: .combine)
     }
 
     private func info(_ title: String, _ value: String, last: Bool = false) -> some View {

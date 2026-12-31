@@ -39,19 +39,76 @@ enum WidgetShare {
         return names.first { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil }
     }()
 
-    /// Called after the app connects: the widget then signs in the same way.
+    /// The app's own keychain group, which a widget may read when the install allows it.
+    private static var keychainGroup: String? { teamID().map { "\($0).\(appID)" } }
+
+    /// Called when the app opens and after it connects: the widget then signs in the same way.
+    /// Cameras are only replaced when the app has them (after connecting).
     static func save(home: String, away: String, user: String, password: String,
                      cameras: [String], titles: [String: String], server: String) {
-        guard let group, let shared = UserDefaults(suiteName: group) else { return }
-        shared.set(home, forKey: "home")
-        shared.set(away, forKey: "away")
-        shared.set(user, forKey: "user")
-        shared.set(cameras, forKey: "cameras")
-        shared.set(titles, forKey: "titles")
-        shared.set(server, forKey: "server")
-        shared.set(UserDefaults.standard.dictionary(forKey: "trustedCertificates") ?? [:], forKey: "trusted")
-        savePassword(password, group: group)
+        let trusted = UserDefaults.standard.dictionary(forKey: "trustedCertificates") as? [String: String] ?? [:]
+        var keptCameras = cameras, keptTitles = titles
+        if let group, let shared = UserDefaults(suiteName: group) {
+            shared.set(home, forKey: "home")
+            shared.set(away, forKey: "away")
+            shared.set(user, forKey: "user")
+            if !cameras.isEmpty {
+                shared.set(cameras, forKey: "cameras")
+                shared.set(titles, forKey: "titles")
+            } else {
+                keptCameras = shared.stringArray(forKey: "cameras") ?? []
+                keptTitles = shared.dictionary(forKey: "titles") as? [String: String] ?? [:]
+            }
+            shared.set(server, forKey: "server")
+            shared.set(trusted, forKey: "trusted")
+            savePassword(password, group: group)
+        } else if cameras.isEmpty, let old = keychainSettings() {
+            keptCameras = old["cameras"] as? [String] ?? []
+            keptTitles = old["titles"] as? [String: String] ?? [:]
+        }
+        // The second way: everything in one item in the app's own keychain group.
+        if let keychainGroup {
+            let settings: [String: Any] = ["home": home, "away": away, "user": user, "password": password,
+                                           "cameras": keptCameras, "titles": keptTitles, "trusted": trusted, "server": server]
+            if let data = try? JSONSerialization.data(withJSONObject: settings) {
+                let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                           kSecAttrService as String: "FriXplorerWidgetSettings",
+                                           kSecAttrAccount as String: "settings",
+                                           kSecAttrAccessGroup as String: keychainGroup]
+                SecItemDelete(item as CFDictionary)
+                var add = item
+                add[kSecValueData as String] = data
+                add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+                SecItemAdd(add as CFDictionary, nil)
+            }
+        }
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private static func keychainSettings() -> [String: Any]? {
+        guard let keychainGroup else { return nil }
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: "FriXplorerWidgetSettings",
+                                    kSecAttrAccount as String: "settings",
+                                    kSecAttrAccessGroup as String: keychainGroup,
+                                    kSecReturnData as String: true]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// Whether the widget can use the app's settings, for More, About.
+    /// The app group counts straight away; the keychain route counts once the widget reported reading it.
+    static var sharing: Bool {
+        if group != nil { return true }
+        guard let keychainGroup else { return false }
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: "FriXplorerWidgetSeen",
+                                    kSecAttrAccount as String: "seen",
+                                    kSecAttrAccessGroup as String: keychainGroup,
+                                    kSecReturnData as String: true]
+        var result: CFTypeRef?
+        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
     }
 
     private static func savePassword(_ password: String, group: String) {
