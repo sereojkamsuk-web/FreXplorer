@@ -17,6 +17,8 @@ struct HistoryView: View {
     @State private var notice: String?
     @State private var visible = false
     @State private var screenWidth: CGFloat = 393
+    /// Sound for live and recordings: off every time History opens.
+    @State private var sound = false
 
     private let second = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var ticks = 0
@@ -42,6 +44,8 @@ struct HistoryView: View {
         })
         .onAppear {
             visible = true
+            sound = false
+            model.player.isMuted = true
             if let jump = router.jump { follow(jump) }
             if model.camera.isEmpty { model.show(camera: client.cameras.first ?? "") }
             restartLive()
@@ -53,6 +57,10 @@ struct HistoryView: View {
         }
         .onChange(of: router.jump) { if let jump = router.jump { follow(jump) } }
         .onChange(of: model.camera) { restartLive() }
+        .onChange(of: sound) {
+            model.player.isMuted = !sound
+            if model.isLive { live.setMuted(!sound) }
+        }
         .onChange(of: model.isLive) { restartLive() }
         .task(id: model.dataKey) {
             try? await Task.sleep(for: .milliseconds(150))
@@ -115,7 +123,7 @@ struct HistoryView: View {
     private func restartLive() {
         guard visible, model.isLive, !model.camera.isEmpty else { live.stop(); return }
         let stream = client.streams[model.camera]?.first?.name ?? model.camera
-        live.start(client, stream: stream, muted: true)
+        live.start(client, stream: stream, muted: !sound)
     }
 
     // MARK: Top
@@ -185,6 +193,12 @@ struct HistoryView: View {
             Pill(title: "LIVE ›", on: model.isLive, compact: true, scale: 1.2) { model.goLive() }
                 .padding(.leading, 4)
             Spacer(minLength: 0)
+            Button { sound.toggle() } label: {
+                RoundIcon(symbol: sound ? "speaker.wave.2.fill" : "speaker.slash", on: sound)
+            }
+            .accessibilityLabel(sound ? "Sound on" : "Sound off")
+            .accessibilityHint(sound ? "Turns the sound off" : "Turns the sound on")
+            .padding(.trailing, 4)
             ShareMenu(isAdmin: client.isAdmin, disabled: model.preparing) { choice in
                 switch choice {
                 case .share: model.startSelecting(.share)
