@@ -77,9 +77,10 @@ final class WidgetClient: NSObject, URLSessionDelegate {
     /// A picture, made small enough for a widget.
     func picture(_ path: String, _ query: [String: String] = [:]) async -> UIImage? {
         guard let data = try? await data(path, query), let image = UIImage(data: data) else { return nil }
+        // Big enough to stay sharp in the wide widget (about 513 × 480 pixels), small enough for its memory.
         let longest = max(image.size.width, image.size.height)
-        guard longest > 420 else { return image }
-        let scale = 420 / longest
+        guard longest > 960 else { return image }
+        let scale = 960 / longest
         let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

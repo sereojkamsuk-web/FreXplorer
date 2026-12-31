@@ -30,6 +30,8 @@ struct Shot {
     /// Where the detected object is in the picture (0…1), so a cropped picture keeps it in view.
     var focus: CGPoint?
     var link: URL?
+    /// The wide widget's bottom line, such as "3 alerts today".
+    var footer: String? = nil
 
     static let setup = Shot(kind: .setup, title: "FriXplorer", start: nil,
                             text: "Open FriXplorer once to set up this widget.", image: nil, focus: nil, link: URL(string: "frexplorer://review"))
@@ -131,7 +133,7 @@ enum Loader {
     private static func picture(_ item: [String: Any], _ info: [String: Any]?, _ client: WidgetClient) async -> (UIImage?, CGPoint?) {
         let data = item["data"] as? [String: Any] ?? [:]
         if let first = (data["detections"] as? [String])?.first,
-           let image = await client.picture("api/events/\(first)/snapshot.jpg", ["height": "360", "bbox": "0"]) {
+           let image = await client.picture("api/events/\(first)/snapshot.jpg", ["height": "540", "bbox": "0"]) {
             return (image, focus(info))
         }
         if let thumb = item["thumb_path"] as? String, !thumb.isEmpty,
@@ -139,7 +141,7 @@ enum Loader {
             return (image, nil)
         }
         let camera = item["camera"] as? String ?? ""
-        return (await client.picture("api/\(camera)/latest.jpg", ["h": "360"]), nil)
+        return (await client.picture("api/\(camera)/latest.jpg", ["h": "540"]), nil)
     }
 
     // MARK: Latest alert
@@ -149,7 +151,13 @@ enum Loader {
         let (client, settings, camera) = started
         do {
             try await connect(client, settings)
-            if let latest = try await alerts(client, camera: camera).first { return await alert(latest, client, settings) }
+            let items = try await alerts(client, camera: camera)
+            if let latest = items.first {
+                var shot = await alert(latest, client, settings)
+                let today = todayCount(items)
+                shot.footer = today == 0 ? nil : today == 1 ? "First alert today" : today >= 20 ? "20+ alerts today" : "\(today) alerts today"
+                return shot
+            }
             return await quiet(camera ?? settings.cameras.first, client, settings)
         } catch {
             return .problem(error)
@@ -200,7 +208,7 @@ enum Loader {
             return Shot(kind: .quiet, title: "FriXplorer", start: nil, text: "No alerts today", image: nil, focus: nil,
                         link: URL(string: "frexplorer://review"))
         }
-        let image = await client.picture("api/\(camera)/latest.jpg", ["h": "360"])
+        let image = await client.picture("api/\(camera)/latest.jpg", ["h": "540"])
         return Shot(kind: .quiet, title: settings.title(of: camera), start: nil,
                     text: "Latest picture \(Self.clock(Date()))", image: image, focus: nil, link: URL(string: "frexplorer://live/\(camera)"))
     }
@@ -215,8 +223,7 @@ enum Loader {
         do {
             try await connect(client, settings)
             let items = try await alerts(client, camera: camera)
-            let midnight = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
-            let today = items.filter { ($0["start_time"] as? Double ?? 0) >= midnight }.count
+            let today = todayCount(items)
             let footer = today == 0 ? "No alerts today" : today >= 20 ? "20+ alerts today" : "\(today) alert\(today == 1 ? "" : "s") today"
             guard let latest = items.first else {
                 let shot = await quiet(camera ?? settings.cameras.first, client, settings)
@@ -231,6 +238,12 @@ enum Loader {
         } catch {
             return AlertList(rows: [], image: nil, focus: nil, footer: "", problem: .problem(error))
         }
+    }
+
+    /// How many of these alerts started today.
+    private static func todayCount(_ items: [[String: Any]]) -> Int {
+        let midnight = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        return items.filter { ($0["start_time"] as? Double ?? 0) >= midnight }.count
     }
 
     static func clock(_ date: Date) -> String {
@@ -289,6 +302,16 @@ private let orange = Color(red: 0.984, green: 0.573, blue: 0.235)
 private let muted = Color(red: 0.663, green: 0.678, blue: 0.722)
 private let line = Color(red: 0.149, green: 0.169, blue: 0.212)
 private let widgetBackground = Color(red: 0.086, green: 0.094, blue: 0.122)
+
+/// A small bell before the wide widget's bottom line.
+struct BellLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.system(size: 10, weight: .semibold))
+            configuration.title
+        }
+    }
+}
 
 /// A picture that fills its space, cropped so the detected object stays in view.
 struct FocusedPicture: View {
@@ -430,14 +453,22 @@ struct LatestAlertView: View {
                     Text(shot.text)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.92))
-                        .lineLimit(5)
+                        .lineLimit(shot.footer == nil ? 5 : 4)
                         .minimumScaleFactor(0.85)
                         .padding(.top, 2)
                     Spacer(minLength: 0)
+                    if let footer = shot.footer {
+                        Label(footer, systemImage: "bell.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(muted)
+                            .labelStyle(BellLabel())
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.leading, 13)
                 .padding(.trailing, 14)
                 .padding(.top, 14)
+                .padding(.bottom, 11)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }

@@ -451,8 +451,9 @@ struct ReviewMark: View {
                 return path
             }
             let ring = Path(ellipseIn: CGRect(x: 3 * k, y: 6 * k, width: 20 * k, height: 20 * k))
-            let long = double ? line([(11.2, 19.8), (12, 20.6), (26, 5.6)]) : line([(8, 16.4), (11.6, 20.1), (24.5, 5.6)])
-            let short = line([(5.6, 16.6), (8.8, 19.9), (18.6, 9.4)])
+            // Double: the two ticks about 1.5 points apart, and the short one ends before the ring (2.56).
+            let long = double ? line([(11.5, 20.1), (12, 20.6), (26, 5.6)]) : line([(8, 16.4), (11.6, 20.1), (24.5, 5.6)])
+            let short = line([(5.6, 16.7), (8, 19.15), (16.6, 9.9)])
             let round = { (width: CGFloat) in StrokeStyle(lineWidth: width * k, lineCap: .round, lineJoin: .round) }
             let accent = Theme.accent
 
@@ -461,8 +462,8 @@ struct ReviewMark: View {
                 layer.blendMode = .destinationOut
                 layer.stroke(long, with: .color(.black), style: round(6.5))
             }
-            if double { context.stroke(short, with: .color(accent), style: round(2.4)) }
-            context.stroke(long, with: .color(accent), style: round(double ? 2.4 : 2.6))
+            if double { context.stroke(short, with: .color(accent), style: round(2.3)) }
+            context.stroke(long, with: .color(accent), style: round(double ? 2.3 : 2.6))
             if filled {
                 // Inside a filled ring the tick is dark, so it still shows.
                 context.drawLayer { layer in

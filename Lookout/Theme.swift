@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The five colours the app can be drawn in. Purple is the original look.
+/// The six colours the app can be drawn in. Purple is the original look.
 enum ThemeColour: String, CaseIterable, Identifiable {
-    case purple, blue, green, orange, pink
+    case purple, blue, green, orange, pink, yellow
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 
@@ -15,6 +15,7 @@ enum ThemeColour: String, CaseIterable, Identifiable {
         case .green: [0x0A120E, 0x15241C, 0x1C3A2A, 0x274033, 0x203A2C, 0x587867, 0xEFFAF4, 0x95ADA0, 0x5FD38D]
         case .orange: [0x120D0A, 0x241B15, 0x3A291C, 0x403227, 0x3A2B20, 0x786658, 0xFAF4EF, 0xAD9F95, 0xFFA05C]
         case .pink: [0x120A0E, 0x24151D, 0x3A1C2C, 0x402734, 0x3A202E, 0x785869, 0xFAEFF5, 0xAD95A2, 0xF57CC4]
+        case .yellow: [0x12110A, 0x242115, 0x3A341C, 0x403A27, 0x3A3420, 0x787158, 0xFAF8EF, 0xADA895, 0xF2CC5C]
         }
     }
 
@@ -25,6 +26,8 @@ enum ThemeColour: String, CaseIterable, Identifiable {
         case .green: [0xF3F9F6, 0xFFFFFF, 0xE6FBF0, 0xDFECE5, 0xEEF6F2, 0xCBE0D5, 0x151F1A, 0x678073, 0x1E8A4C]
         case .orange: [0xF9F6F3, 0xFFFFFF, 0xFBEFE6, 0xECE5DF, 0xF6F1EE, 0xE0D4CB, 0x1F1915, 0x807267, 0xC2560C]
         case .pink: [0xF9F3F6, 0xFFFFFF, 0xFBE6F1, 0xECDFE6, 0xF6EEF2, 0xE0CBD6, 0x1F151A, 0x806774, 0xC2378A]
+        // A deeper gold in light mode, so white text on it and the accent on white stay readable.
+        case .yellow: [0xF9F8F3, 0xFFFFFF, 0xFBF5E1, 0xECE9DF, 0xF6F4EE, 0xE0DBCB, 0x1F1D15, 0x807A67, 0x9A6B00]
         }
     }
 

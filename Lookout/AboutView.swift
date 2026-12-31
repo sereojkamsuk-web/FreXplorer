@@ -137,7 +137,7 @@ struct AppearancePicker: View {
     }
 }
 
-/// The five colour dots; the chosen one has a ring.
+/// The six colour dots; the chosen one has a ring.
 struct ColourPicker: View {
     @AppStorage("themeColour") private var themeColour = "purple"
 
