@@ -113,15 +113,22 @@ struct TestEntry: TimelineEntry {
         let latest = WidgetLog.summary
         let keychain = InstallCheck.keychainDefault()
         let team = keychain.group?.split(separator: ".").first.map(String.init)
-        let settings = InstallCheck.appSettings()
-        let signing = InstallCheck.signing()
+        let address: (text: String, good: Bool)
+        if WidgetStore.group != nil || WidgetStore.keychainSettings() != nil {
+            address = ("shared with the app", true)
+        } else if let server = BuiltIn.server {
+            let host = URL(string: server.contains("://") ? server : "http://\(server)").map { url in
+                url.port.map { "\(url.host ?? server):\($0)" } ?? (url.host ?? server)
+            } ?? server
+            address = ("built in: \(host)" + (BuiltIn.camera.map { " · \($0)" } ?? ""), true)
+        } else {
+            address = ("none", false)
+        }
         return TestEntry(date: Date(), lines: [
             TestLine(label: "Latest alert", value: latest.text, good: latest.good),
             TestLine(label: "Widget ID", value: Bundle.main.bundleIdentifier ?? "unknown", good: true),
             TestLine(label: "Team", value: team ?? "unknown (\(keychain.status))", good: team != nil),
-            TestLine(label: "App group", value: WidgetStore.group ?? "not allowed", good: WidgetStore.group != nil),
-            TestLine(label: "App settings", value: settings.text, good: settings.good),
-            TestLine(label: "Signing", value: signing.text, good: signing.good),
+            TestLine(label: "Address", value: address.text, good: address.good),
         ])
     }
 }

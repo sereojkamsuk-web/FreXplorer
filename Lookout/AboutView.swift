@@ -44,9 +44,7 @@ struct AboutView: View {
                 widgetRow
             }
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
-            Text(widgetSharing
-                 ? "The widget uses this server and sign-in, at home and away, the same as the app."
-                 : "This install can't share the sign-in with the widget. Edit the widget and fill in Server address with an address that needs no sign-in, such as http://192.168.0.226:5000.")
+            Text(LocalizedStringKey(widgetNote))
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 14).padding(.top, -8)
 
@@ -71,35 +69,42 @@ struct AboutView: View {
         }
     }
 
-    /// Whether the Home Screen and CarPlay widget can use the app's server and sign-in.
+    /// Under the Widget row: where the widget gets its server from.
+    private var widgetNote: String {
+        if widgetSharing { return "The widget uses this server and sign-in, at home and away, the same as the app." }
+        guard let address = WidgetShare.builtInAddress else {
+            return "This install can't share the sign-in with the widget, and this version has no address built in for it."
+        }
+        let cameras = WidgetShare.builtInCamera.map { "the \($0.replacingOccurrences(of: "_", with: " ")) camera" } ?? "all cameras"
+        return "This install can't share the sign-in with the widget, so the widget uses the address built into this version: \(address), \(cameras)."
+    }
+
+    /// Whether the Home Screen and CarPlay widget can use the app's server and sign-in, or its built-in address.
     private var widgetRow: some View {
-        HStack {
+        let ready = widgetSharing || WidgetShare.builtInAddress != nil
+        return HStack {
             Text("Widget").foregroundStyle(Theme.text)
             Spacer()
-            Circle().fill(widgetSharing ? Theme.online : Color.orange).frame(width: 8, height: 8)
-            Text(widgetSharing ? "Sharing with the app" : "Using its own address").foregroundStyle(Theme.muted).lineLimit(1)
+            Circle().fill(ready ? Theme.online : Color.orange).frame(width: 8, height: 8)
+            Text(widgetSharing ? "Sharing with the app" : ready ? "Built-in address" : "Not set up").foregroundStyle(Theme.muted).lineLimit(1)
         }
         .font(.system(size: 15))
         .padding(.horizontal, 14).padding(.vertical, 13)
         .accessibilityElement(children: .combine)
     }
 
-    /// What Sideloadly gave this install, to find out why the widget can't share the app's settings (2.53).
+    /// What Sideloadly gave this install. Kept for 2.54 to confirm the widget fix, removed after.
     private var widgetCheck: some View {
-        let keychain = WidgetShare.keychainItem
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("WIDGET CHECK")
                 .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 14)
             VStack(spacing: 0) {
-                info("App ID", Bundle.main.bundleIdentifier ?? "Unknown")
                 info("Team", WidgetShare.team ?? "Unknown", colour: WidgetShare.team == nil ? .orange : Theme.muted)
-                info("App group", WidgetShare.group ?? "Not allowed", colour: WidgetShare.group == nil ? .orange : Theme.online)
-                info("Shared keychain", keychain.text, colour: keychain.good ? Theme.online : .orange)
-                info("Signing allows", WidgetShare.signing, last: true)
+                info("App group", WidgetShare.group ?? "Not allowed", colour: WidgetShare.group == nil ? .orange : Theme.online, last: true)
             }
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
-            Text("What Sideloadly gave this install. Send a screenshot of this and the test widget.")
+            Text("Stays for this version, goes in the next one.")
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 14)
         }

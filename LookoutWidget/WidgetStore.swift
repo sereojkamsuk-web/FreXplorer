@@ -124,17 +124,20 @@ struct WidgetSettings {
     /// Where the settings came from: "group", "keychain" or "address".
     var source = "address"
 
-    /// The app's shared settings (app group, or the app's keychain group); a server address typed
-    /// into the widget's own settings comes first.
+    /// The app's shared settings (app group, or the app's keychain group) when this install allows them,
+    /// otherwise the address built into this version.
     static func read(server: String?) -> WidgetSettings? {
         let list = WidgetStore.cameraList()
+        if let shared = shared(list) { return shared }
         if let server = server?.trimmingCharacters(in: .whitespaces), !server.isEmpty {
             let address = server.contains("://") ? server : "http://\(server)"
-            let trusted = WidgetStore.defaults?.dictionary(forKey: "trusted") as? [String: String]
-                ?? WidgetStore.keychainSettings()?["trusted"] as? [String: String] ?? [:]
-            return WidgetSettings(home: address, away: "", user: "", password: "", trusted: trusted,
+            return WidgetSettings(home: address, away: "", user: "", password: "", trusted: [:],
                                   cameras: list.cameras, titles: list.titles, source: "address")
         }
+        return nil
+    }
+
+    private static func shared(_ list: (cameras: [String], titles: [String: String])) -> WidgetSettings? {
         if let shared = WidgetStore.defaults, let home = shared.string(forKey: "home"), !home.isEmpty {
             return WidgetSettings(home: home, away: shared.string(forKey: "away") ?? "", user: shared.string(forKey: "user") ?? "",
                                   password: WidgetStore.password(), trusted: shared.dictionary(forKey: "trusted") as? [String: String] ?? [:],

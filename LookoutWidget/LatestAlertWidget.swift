@@ -1,27 +1,21 @@
 import WidgetKit
 import SwiftUI
-import AppIntents
 import UIKit
 
-// MARK: - Settings shown when editing the widget
+// MARK: - The address built into this version
 
-struct CameraOptions: DynamicOptionsProvider {
-    func results() async throws -> [String] {
-        let list = WidgetStore.cameraList()
-        return ["All cameras"] + list.cameras.map { list.titles[$0] ?? $0.prettyName }
+/// The widget has no settings of its own: on installs signed with a free Apple ID, iOS never asks a widget
+/// with settings for its content. When the install can't share the app's sign-in either, the widget uses
+/// the address in its Info.plist (FriXplorerServer, and FriXplorerCamera for one camera; empty means all).
+enum BuiltIn {
+    private static func value(_ key: String) -> String? {
+        guard let text = (Bundle.main.object(forInfoDictionaryKey: key) as? String)?.trimmingCharacters(in: .whitespaces),
+              !text.isEmpty else { return nil }
+        return text
     }
-}
 
-struct ChooseCamera: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Latest alert"
-    static var description = IntentDescription("Shows the latest alert from all cameras or from one camera.")
-
-    @Parameter(title: "Camera", optionsProvider: CameraOptions())
-    var camera: String?
-
-    /// Only needed when the widget can't use FriXplorer's sign-in: an address that needs no sign-in, such as port 5000.
-    @Parameter(title: "Server address (optional)")
-    var server: String?
+    static var server: String? { value("FriXplorerServer") }
+    static var camera: String? { value("FriXplorerCamera") }
 }
 
 // MARK: - What the widget shows
@@ -48,10 +42,10 @@ struct AlertEntry: TimelineEntry {
 
 /// Reads the latest alert from Frigate and turns it into what the widget shows.
 enum Loader {
-    static func load(_ configuration: ChooseCamera) async -> Shot {
-        guard let settings = WidgetSettings.read(server: configuration.server) else { return .setup }
+    static func load() async -> Shot {
+        guard let settings = WidgetSettings.read(server: BuiltIn.server) else { return .setup }
         let client = WidgetClient(settings)
-        let camera = settings.camera(named: configuration.camera)
+        let camera = BuiltIn.camera
         do {
             try await client.connect()
             if settings.source != "address" { WidgetStore.reportSeen(settings.source) }
@@ -138,24 +132,25 @@ enum Loader {
     }
 }
 
-struct Provider: AppIntentTimelineProvider {
+struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> AlertEntry {
         WidgetLog.note("outline")
         return AlertEntry(date: Date(), shot: .sample)
     }
 
-    func snapshot(for configuration: ChooseCamera, in context: Context) async -> AlertEntry {
+    func getSnapshot(in context: Context, completion: @escaping (AlertEntry) -> Void) {
         if context.isPreview {
             WidgetLog.note("preview")
-            return AlertEntry(date: Date(), shot: .sample)
+            completion(AlertEntry(date: Date(), shot: .sample))
+            return
         }
-        return AlertEntry(date: Date(), shot: await Self.loadAndLog(configuration))
+        Task { completion(AlertEntry(date: Date(), shot: await Self.loadAndLog())) }
     }
 
-    /// Loads, and keeps a note of what happened for the test widget (2.53).
-    private static func loadAndLog(_ configuration: ChooseCamera) async -> Shot {
+    /// Loads, and keeps a note of what happened for the test widget.
+    private static func loadAndLog() async -> Shot {
         WidgetLog.note("content")
-        let shot = await Loader.load(configuration)
+        let shot = await Loader.load()
         WidgetLog.note("result", shot.summary)
         WidgetCenter.shared.reloadTimelines(ofKind: "WidgetTest")
         return shot
@@ -163,12 +158,14 @@ struct Provider: AppIntentTimelineProvider {
 
     /// One look at Frigate, then the "2 min ago" text moves on every five minutes for an hour.
     /// The app also asks for a fresh look whenever it hears about a new alert.
-    func timeline(for configuration: ChooseCamera, in context: Context) async -> Timeline<AlertEntry> {
-        let shot = await Self.loadAndLog(configuration)
-        let now = Date()
-        let entries = (0..<12).map { AlertEntry(date: now.addingTimeInterval(Double($0) * 300), shot: shot) }
-        let next = shot.kind == .problem ? now.addingTimeInterval(600) : now.addingTimeInterval(3600)
-        return Timeline(entries: entries, policy: .after(next))
+    func getTimeline(in context: Context, completion: @escaping (Timeline<AlertEntry>) -> Void) {
+        Task {
+            let shot = await Self.loadAndLog()
+            let now = Date()
+            let entries = (0..<12).map { AlertEntry(date: now.addingTimeInterval(Double($0) * 300), shot: shot) }
+            let next = shot.kind == .problem ? now.addingTimeInterval(600) : now.addingTimeInterval(3600)
+            completion(Timeline(entries: entries, policy: .after(next)))
+        }
     }
 }
 
@@ -261,7 +258,8 @@ struct LatestAlertView: View {
 
 struct LatestAlertWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "LatestAlert", intent: ChooseCamera.self, provider: Provider()) { entry in
+        // A new kind, so old copies of the widget (with settings) aren't mixed up with this one.
+        StaticConfiguration(kind: "LatestAlertBuiltIn", provider: Provider()) { entry in
             LatestAlertView(entry: entry)
                 .containerBackground(for: .widget) { Color(red: 0.086, green: 0.094, blue: 0.122) }
         }

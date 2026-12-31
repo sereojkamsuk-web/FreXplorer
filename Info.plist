@@ -6,8 +6,8 @@
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.53</string>
-<key>CFBundleVersion</key><string>10</string>
+<key>CFBundleShortVersionString</key><string>2.54</string>
+<key>CFBundleVersion</key><string>11</string>
 <key>CFBundleDisplayName</key><string>FriXplorer</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>FriXplorer links</string><key>CFBundleURLSchemes</key><array><string>frexplorer</string></array></dict></array>
 <key>UILaunchScreen</key><dict/>

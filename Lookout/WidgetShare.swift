@@ -124,7 +124,25 @@ enum WidgetShare {
         SecItemAdd(add as CFDictionary, nil)
     }
 
-    // MARK: Widget check, in More, About (2.53)
+    /// The address built into the widget, used when this install can't share (FriXplorerServer in its Info.plist).
+    static var builtInAddress: String? {
+        guard let plugins = Bundle.main.builtInPlugInsURL,
+              let widget = Bundle(url: plugins.appendingPathComponent("LookoutWidget.appex")),
+              let server = (widget.object(forInfoDictionaryKey: "FriXplorerServer") as? String)?.trimmingCharacters(in: .whitespaces),
+              !server.isEmpty else { return nil }
+        return server
+    }
+
+    /// The camera built into the widget, or nil for all cameras.
+    static var builtInCamera: String? {
+        guard let plugins = Bundle.main.builtInPlugInsURL,
+              let widget = Bundle(url: plugins.appendingPathComponent("LookoutWidget.appex")),
+              let camera = (widget.object(forInfoDictionaryKey: "FriXplorerCamera") as? String)?.trimmingCharacters(in: .whitespaces),
+              !camera.isEmpty else { return nil }
+        return camera
+    }
+
+    // MARK: Widget check, in More, About
 
     /// The signing team, as iOS shows it in the app's own keychain group.
     static var team: String? { teamID() }
@@ -157,8 +175,9 @@ enum WidgetShare {
     nonisolated(unsafe) private static var lastReload = Date.distantPast
 
     /// New or finished alerts: refresh the widget, at most every 30 seconds.
+    /// This works with or without sharing: the widget then looks at Frigate again itself.
     static func alertsChanged() {
-        guard group != nil, Date().timeIntervalSince(lastReload) > 30 else { return }
+        guard Date().timeIntervalSince(lastReload) > 30 else { return }
         lastReload = Date()
         WidgetCenter.shared.reloadAllTimelines()
     }
