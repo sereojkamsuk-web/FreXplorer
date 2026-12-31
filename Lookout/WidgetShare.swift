@@ -142,36 +142,6 @@ enum WidgetShare {
         return camera
     }
 
-    // MARK: Widget check, in More, About
-
-    /// The signing team, as iOS shows it in the app's own keychain group.
-    static var team: String? { teamID() }
-
-    /// Whether the settings for the widget are in the app's keychain group.
-    static var keychainItem: (text: String, good: Bool) {
-        guard let keychainGroup else { return ("No team found", false) }
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                    kSecAttrService as String: "FriXplorerWidgetSettings",
-                                    kSecAttrAccount as String: "settings",
-                                    kSecAttrAccessGroup as String: keychainGroup,
-                                    kSecReturnData as String: true]
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        return status == errSecSuccess ? ("Saved", true) : ("Not saved (\(status))", false)
-    }
-
-    /// What the signing profile allows: its keychain and app group entitlements only, never its device list.
-    static var signing: String {
-        guard let data = try? Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")),
-              let start = data.range(of: Data("<?xml".utf8)),
-              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
-              let profile = try? PropertyListSerialization.propertyList(from: data[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
-              let entitlements = profile["Entitlements"] as? [String: Any] else { return "No profile found" }
-        let keychain = (entitlements["keychain-access-groups"] as? [String])?.first ?? "no keychain"
-        let groups = entitlements["com.apple.security.application-groups"] as? [String] ?? []
-        return "\(keychain) · " + (groups.isEmpty ? "no groups" : groups.joined(separator: ", "))
-    }
-
     nonisolated(unsafe) private static var lastReload = Date.distantPast
 
     /// New or finished alerts: refresh the widget, at most every 30 seconds.

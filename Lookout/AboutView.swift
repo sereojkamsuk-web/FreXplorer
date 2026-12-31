@@ -48,8 +48,6 @@ struct AboutView: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 14).padding(.top, -8)
 
-            widgetCheck
-
             VStack(spacing: 0) {
                 link("Frigate documentation", "https://docs.frigate.video")
                 link("FriXplorer on GitHub", "https://github.com/sereojkamsuk-web/FreXplorer", last: true)
@@ -91,23 +89,6 @@ struct AboutView: View {
         .font(.system(size: 15))
         .padding(.horizontal, 14).padding(.vertical, 13)
         .accessibilityElement(children: .combine)
-    }
-
-    /// What Sideloadly gave this install. Kept for 2.54 to confirm the widget fix, removed after.
-    private var widgetCheck: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("WIDGET CHECK")
-                .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.muted)
-                .padding(.horizontal, 14)
-            VStack(spacing: 0) {
-                info("Team", WidgetShare.team ?? "Unknown", colour: WidgetShare.team == nil ? .orange : Theme.muted)
-                info("App group", WidgetShare.group ?? "Not allowed", colour: WidgetShare.group == nil ? .orange : Theme.online, last: true)
-            }
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
-            Text("Stays for this version, goes in the next one.")
-                .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                .padding(.horizontal, 14)
-        }
     }
 
     private func info(_ title: String, _ value: String, colour: Color = Theme.muted, last: Bool = false) -> some View {
