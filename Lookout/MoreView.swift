@@ -279,7 +279,7 @@ struct ServerCard: View {
             .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
             .padding(.top, 14)
             HStack {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                SwiftUI.TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(checkedText(context.date))
                 }
                 Spacer()
