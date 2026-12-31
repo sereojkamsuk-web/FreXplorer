@@ -71,6 +71,10 @@ enum Theme {
     }
     /// Text and icons on a red fill.
     static var onDanger: Color { dynamic(dark: 0x1C0606, light: 0xFFFFFF) }
+    /// Choosing a part of a recording to share or export.
+    static var share: Color { dynamic(dark: 0x22D3EE, light: 0x0891B2) }
+    static var onShare: Color { dynamic(dark: 0x062A33, light: 0xFFFFFF) }
+    static var online: Color { dynamic(dark: 0x34C759, light: 0x16A34A) }
 }
 
 extension UIColor {

@@ -33,6 +33,12 @@ struct ExportSheet: View {
                     }
                     DatePicker("From", selection: $from, in: ...Date())
                     DatePicker("To", selection: $to, in: ...Date())
+                } footer: {
+                    // The pickers show minutes; the seconds of a part chosen on the timeline are kept.
+                    let a = from.timeIntervalSince1970, b = to.timeIntervalSince1970
+                    if b > a {
+                        Text("\(clock(a)) to \(clock(b)), \(lengthText(b - a)).")
+                    }
                 }
                 Section("Name (optional)") {
                     TextField("Name", text: $name)

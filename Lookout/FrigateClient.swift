@@ -269,6 +269,32 @@ final class FrigateClient: ObservableObject {
         error = last
     }
 
+    /// Whether a server answers at all, at its home or away address. Any reply counts, also
+    /// "sign in first" or a certificate the iPhone doesn't know yet; nothing is signed in or changed.
+    func reachable(_ entry: ServerEntry) async -> Bool {
+        for text in [entry.home, entry.away] {
+            let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
+            guard !trimmed.isEmpty, let base = URL(string: trimmed), base.host != nil else { continue }
+            var request = URLRequest(url: base.appendingPathComponent("api/version"))
+            request.timeoutInterval = 4
+            do {
+                _ = try await session.data(for: request)
+                return true
+            } catch let error as URLError {
+                switch error.code {
+                case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateHasBadDate,
+                     .serverCertificateNotYetValid, .secureConnectionFailed, .userCancelledAuthentication:
+                    return true
+                default:
+                    continue
+                }
+            } catch {
+                continue
+            }
+        }
+        return false
+    }
+
     /// Reads the configuration again, after it was changed on the server.
     func reloadConfig() async {
         if let raw = try? await data("api/config"), let fresh = try? JSON(parsing: raw) { config = fresh }
@@ -532,6 +558,8 @@ final class FrigateClient: ObservableObject {
         var request = URLRequest(url: try url("api/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/clip.mp4"))
         request.timeoutInterval = 300
         let data = try await send(request)
+        // An almost empty answer means nothing was recorded in that part yet.
+        guard data.count > 2048 else { throw FrigateError(message: "Nothing is recorded in that part yet.") }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(camera)-\(Int(from)).mp4")
         try (HEVCLabel.relabelled(data) ?? data).write(to: file, options: .atomic)
         return file

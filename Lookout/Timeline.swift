@@ -94,13 +94,15 @@ struct Timeline: View {
         }
 
         if let selection = model.selection {
+            // Red to delete, cyan to share or export.
+            let tint = model.purpose == .delete ? Theme.danger : Theme.share
             let left = x(selection.lowerBound), right = x(selection.upperBound)
             let box = Path(roundedRect: CGRect(x: left, y: 2, width: max(2, right - left), height: size.height - 4), cornerRadius: 4)
-            context.fill(box, with: .color(Theme.danger.opacity(0.3)))
-            context.stroke(box, with: .color(Theme.danger), lineWidth: 2)
+            context.fill(box, with: .color(tint.opacity(0.3)))
+            context.stroke(box, with: .color(tint), lineWidth: 2)
             for edge in [left, right] {
                 let handle = CGRect(x: edge - 4, y: 8, width: 8, height: 21)
-                context.fill(Path(roundedRect: handle, cornerRadius: 4), with: .color(Theme.danger))
+                context.fill(Path(roundedRect: handle, cornerRadius: 4), with: .color(tint))
             }
         } else {
             let middle = size.width / 2

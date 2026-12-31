@@ -1,6 +1,11 @@
 import SwiftUI
 import AVFoundation
 
+/// What a part chosen on the timeline is for.
+enum SelectionPurpose {
+    case delete, share, export
+}
+
 struct DeletePlan: Identifiable {
     let id = UUID()
     let camera: String
@@ -30,6 +35,9 @@ final class HistoryModel: ObservableObject {
     @Published var segments: [Segment] = []
     @Published var reviews: [ReviewItem] = []
     @Published var selection: ClosedRange<Double>?
+    @Published var purpose: SelectionPurpose = .delete
+    /// A clip is being downloaded to share.
+    @Published var preparing = false
     @Published var plan: DeletePlan?
     @Published var message: String?
     @Published var busy = false
@@ -210,12 +218,34 @@ final class HistoryModel: ObservableObject {
 
     // MARK: Selecting and deleting
 
-    func startSelecting() {
+    func startSelecting(_ purpose: SelectionPurpose = .delete) {
         player.pause()
         paused = true
         message = nil
-        let end = min(center + window * 0.1, now)
-        selection = (end - window * 0.2)...end
+        self.purpose = purpose
+        if purpose == .delete {
+            let end = min(center + window * 0.1, now)
+            selection = (end - window * 0.2)...end
+            return
+        }
+        // Sharing or exporting starts on the alert being watched, else the minute before the playhead,
+        // zoomed in so the part fills at least a tenth of the timeline and its ends are easy to drag.
+        let (a, b) = clipRange()
+        if window > (b - a) * 10 {
+            window = ZoomPill.steps.map(\.0).last { $0 <= (b - a) * 10 } ?? ZoomPill.steps[0].0
+        }
+        selection = a...b
+    }
+
+    private func clipRange() -> (Double, Double) {
+        let at = isLive ? now : center
+        if let item = reviews.first(where: {
+            $0.camera == camera && $0.start_time - 2 <= at && at <= ($0.end_time ?? now)
+        }) {
+            return (item.start_time - 3, min((item.end_time ?? now) + 3, now))
+        }
+        let end = min(at, now)
+        return (end - 60, end)
     }
 
     /// Moves whichever end of the selection is nearer to the finger.
@@ -283,11 +313,21 @@ final class HistoryModel: ObservableObject {
         return (center - 30, min(center + 30, now))
     }
 
-    func export(_ client: FrigateClient) async -> ShareFile? {
-        busy = true
-        defer { busy = false }
-        let (a, b) = exportRange()
-        do { return ShareFile(url: try await client.exportClip(camera: camera, from: a, to: b)) }
-        catch { message = error.localizedDescription; return nil }
+    /// Downloads the chosen part as a clip for the share sheet.
+    func shareClip(_ client: FrigateClient) async -> ShareFile? {
+        guard let selection, !preparing else { return nil }
+        let a = selection.lowerBound, b = min(selection.upperBound, now)
+        guard b > a else { message = "That time is in the future."; return nil }
+        preparing = true
+        defer { preparing = false }
+        message = nil
+        do {
+            let file = ShareFile(url: try await client.exportClip(camera: camera, from: a, to: b))
+            self.selection = nil
+            return file
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
     }
 }

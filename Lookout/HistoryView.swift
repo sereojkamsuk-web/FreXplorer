@@ -70,7 +70,7 @@ struct HistoryView: View {
         .sheet(isPresented: $choosingDay) { dayPicker }
         .sheet(item: $share) { ShareSheet(url: $0.url) }
         .sheet(item: $model.plan) { DeleteSheet(plan: $0, model: model) }
-        .sheet(item: $exporting) { ExportSheet(preset: $0) }
+        .sheet(item: $exporting, onDismiss: { if model.purpose == .export { model.selection = nil } }) { ExportSheet(preset: $0) }
         .sheet(isPresented: $searching) {
             NavigationStack {
                 MotionSearchView(camera: model.camera)
@@ -165,6 +165,10 @@ struct HistoryView: View {
             labels
             if let message = model.message {
                 Text(message).font(.system(size: 12)).foregroundStyle(Theme.danger).lineLimit(2)
+            } else if model.selection != nil, model.purpose != .delete {
+                Text(model.purpose == .share ? "Drag the cyan ends to choose the part to share"
+                                             : "Drag the cyan ends to choose the part to keep on Frigate")
+                    .font(.system(size: 11)).foregroundStyle(Theme.share).lineLimit(1).minimumScaleFactor(0.8)
             } else {
                 legend
             }
@@ -181,22 +185,16 @@ struct HistoryView: View {
             Pill(title: "LIVE ›", on: model.isLive, compact: true, scale: 1.2) { model.goLive() }
                 .padding(.leading, 4)
             Spacer(minLength: 0)
-            Menu {
-                Button("Share clip", systemImage: "square.and.arrow.up") { Task { share = await model.export(client) } }
-                Button("Export to Frigate", systemImage: "film") {
-                    let (a, b) = model.exportRange()
-                    exporting = ExportPreset(camera: model.camera, from: a, to: b)
+            ShareMenu(isAdmin: client.isAdmin, disabled: model.preparing) { choice in
+                switch choice {
+                case .share: model.startSelecting(.share)
+                case .export: model.startSelecting(.export)
+                case .picture: Task { await savePicture() }
+                case .search: searching = true
+                case .replay: Task { await replay() }
                 }
-                Button("Save picture", systemImage: "camera") { Task { await savePicture() } }
-                Button("Motion search", systemImage: "viewfinder") { searching = true }
-                if client.isAdmin {
-                    Button("Debug replay", systemImage: "arrow.counterclockwise") { Task { await replay() } }
-                }
-            } label: {
-                RoundIcon(symbol: "square.and.arrow.up")
             }
-            .accessibilityLabel("Share and more")
-            .disabled(model.busy)
+            .equatable()
             // Round like LIVE; the calendar's edge lines up with the end of the timeline.
             small("calendar", "Choose day") {
                 day = Date(timeIntervalSince1970: model.center)
@@ -240,7 +238,7 @@ struct HistoryView: View {
     private var controls: some View {
         HStack(spacing: 0) {
             control("Select to delete") {
-                if client.isAdmin { model.startSelecting() }
+                if client.isAdmin { model.startSelecting(.delete) }
                 else { model.message = "Deleting needs an admin account." }
             } label: { Image(systemName: "trash").foregroundStyle(Theme.danger) }
             clipButton("Prev clip", "backward.end") { Task { await model.clip(forward: false, client) } }
@@ -255,19 +253,8 @@ struct HistoryView: View {
             control("Forward 10 seconds") { Task { await model.skip(10, client) } } label: { Text("+10") }
             clipButton("Next clip", "forward.end") { Task { await model.clip(forward: true, client) } }
             // iOS's own menu, like the camera actions menu on the Live screen.
-            Menu {
-                Picker("Playback speed", selection: Binding(get: { Int(model.speed) }, set: { model.setSpeed(Float($0)) })) {
-                    ForEach([1, 2, 4, 8, 16], id: \.self) { value in
-                        Label("\(value)×", systemImage: value == 1 ? "play" : "forward").tag(value)
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Text("\(Int(model.speed))×")
-                    .font(.system(size: 11.2, weight: .bold)).foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity, minHeight: 35).contentShape(Rectangle())
-            }
-            .accessibilityLabel("Playback speed")
+            SpeedMenu(speed: Int(model.speed)) { model.setSpeed(Float($0)) }
+                .equatable()
         }
         .frame(height: 35)
     }
@@ -319,21 +306,64 @@ struct HistoryView: View {
     }
 
     private var selectionControls: some View {
-        HStack(spacing: 8) {
+        let range = model.selection ?? 0...0
+        return HStack(spacing: 8) {
             Button("Cancel") { model.selection = nil }
                 .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 10).frame(height: 31)
                 .background(Theme.key, in: RoundedRectangle(cornerRadius: 9))
-            Text("\(clock(model.selection?.lowerBound ?? 0)) to \(clock(model.selection?.upperBound ?? 0))")
-                .font(.system(size: 13, weight: .bold).monospacedDigit())
-                .frame(maxWidth: .infinity)
-            Button { Task { await model.preparePlan(client) } } label: {
-                Label("Delete", systemImage: "trash").font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.onDanger)
-                    .padding(.horizontal, 10).frame(height: 31)
-                    .background(Theme.danger, in: RoundedRectangle(cornerRadius: 9))
+            VStack(spacing: 1) {
+                Text("\(clock(range.lowerBound)) to \(clock(range.upperBound))")
+                    .font(.system(size: 13, weight: .bold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                if model.purpose != .delete {
+                    Text(lengthText(range.upperBound - range.lowerBound))
+                        .font(.system(size: 10).monospacedDigit()).foregroundStyle(Theme.muted)
+                }
             }
-            .disabled(model.busy)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            switch model.purpose {
+            case .delete:
+                Button { Task { await model.preparePlan(client) } } label: {
+                    Label("Delete", systemImage: "trash").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.onDanger)
+                        .padding(.horizontal, 10).frame(height: 31)
+                        .background(Theme.danger, in: RoundedRectangle(cornerRadius: 9))
+                }
+                .disabled(model.busy)
+            case .share:
+                Button {
+                    Task { if let file = await model.shareClip(client) { share = file } }
+                } label: {
+                    HStack(spacing: 5) {
+                        if model.preparing {
+                            ProgressView().controlSize(.mini).tint(Theme.onShare)
+                        } else {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        Text(model.preparing ? "Preparing…" : "Share")
+                    }
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.onShare)
+                    .padding(.horizontal, 10).frame(height: 31)
+                    .background(Theme.share, in: RoundedRectangle(cornerRadius: 9))
+                }
+                .disabled(model.preparing)
+                .accessibilityLabel(model.preparing ? "Preparing the clip" : "Share this part")
+            case .export:
+                Button {
+                    let a = range.lowerBound, b = min(range.upperBound, model.now)
+                    exporting = ExportPreset(camera: model.camera, from: a, to: b,
+                                             name: "\(client.title(model.camera)) \(clock(a, seconds: false))")
+                } label: {
+                    Label("Export", systemImage: "film").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.onShare)
+                        .padding(.horizontal, 10).frame(height: 31)
+                        .background(Theme.share, in: RoundedRectangle(cornerRadius: 9))
+                }
+                .accessibilityLabel("Export this part to Frigate")
+            }
         }
         .frame(height: 44)
     }
@@ -523,5 +553,60 @@ struct DeleteSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(fill, in: RoundedRectangle(cornerRadius: 14))
         }
+    }
+}
+
+/// What the share button's menu offers.
+enum ShareChoice {
+    case share, export, picture, search, replay
+}
+
+/// The share button and its menu. It only redraws when its own inputs change, so the open menu
+/// doesn't blink while the History clock moves every second.
+struct ShareMenu: View, Equatable {
+    let isAdmin: Bool
+    let disabled: Bool
+    let choose: (ShareChoice) -> Void
+
+    static func == (a: ShareMenu, b: ShareMenu) -> Bool { a.isAdmin == b.isAdmin && a.disabled == b.disabled }
+
+    var body: some View {
+        Menu {
+            Button("Share clip…", systemImage: "square.and.arrow.up") { choose(.share) }
+            Button("Export to Frigate…", systemImage: "film") { choose(.export) }
+            Button("Save picture", systemImage: "camera") { choose(.picture) }
+            Button("Motion search", systemImage: "viewfinder") { choose(.search) }
+            if isAdmin {
+                Button("Debug replay", systemImage: "arrow.counterclockwise") { choose(.replay) }
+            }
+        } label: {
+            RoundIcon(symbol: "square.and.arrow.up")
+        }
+        .accessibilityLabel("Share and more")
+        .disabled(disabled)
+    }
+}
+
+/// The playback speed button and its menu, which also only redraws when the speed changes.
+struct SpeedMenu: View, Equatable {
+    let speed: Int
+    let change: (Int) -> Void
+
+    static func == (a: SpeedMenu, b: SpeedMenu) -> Bool { a.speed == b.speed }
+
+    var body: some View {
+        Menu {
+            Picker("Playback speed", selection: Binding(get: { speed }, set: { change($0) })) {
+                ForEach([1, 2, 4, 8, 16], id: \.self) { value in
+                    Label("\(value)×", systemImage: value == 1 ? "play" : "forward").tag(value)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Text("\(speed)×")
+                .font(.system(size: 11.2, weight: .bold)).foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, minHeight: 35).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Playback speed")
     }
 }

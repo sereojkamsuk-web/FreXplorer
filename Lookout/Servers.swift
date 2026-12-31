@@ -117,8 +117,12 @@ final class TrustingNavigation: NSObject, WKNavigationDelegate {
 // MARK: - Screens
 
 /// The list of servers, in Settings; before the first one is added, the form to add it.
+/// Each server has a dot: green when it answers, red when this iPhone can't reach it.
 struct ConnectionView: View {
     @EnvironmentObject var client: FrigateClient
+    /// By server id; missing while it is being checked.
+    @State private var online: [String: Bool] = [:]
+    @State private var retrying = false
 
     var body: some View {
         if client.servers.isEmpty {
@@ -127,37 +131,102 @@ struct ConnectionView: View {
             Form {
                 Section {
                     ForEach(client.servers) { entry in
-                        NavigationLink { ServerForm(entry: entry) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.title).font(.system(size: 16, weight: .semibold))
-                                    Text(entry.detail).font(.system(size: 12)).foregroundStyle(Theme.muted)
-                                }
-                                Spacer()
-                                if entry.id == client.activeID {
-                                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                                        .accessibilityLabel("In use")
-                                }
-                            }
-                        }
+                        NavigationLink { ServerForm(entry: entry) } label: { row(entry) }
                     }
                 } header: {
                     Text("Servers")
                 } footer: {
-                    Text("With two or more servers, the round button left of the Cameras title switches between them.")
+                    Text("A green dot means the server answers, red means this iPhone can't reach it. "
+                         + "With two or more servers, the switch button on the right of the Cameras title moves between them.")
                 }
                 Section {
                     NavigationLink { ServerForm(entry: nil) } label: { Label("Add server", systemImage: "plus") }
                 }
                 if let error = client.error, !client.isConnected {
-                    Section { Text(error).foregroundStyle(Theme.danger) }
+                    Section {
+                        Text(problem(error)).foregroundStyle(Theme.danger)
+                        Button { Task { await retry() } } label: {
+                            HStack(spacing: 10) {
+                                if retrying { ProgressView() } else { Image(systemName: "arrow.clockwise") }
+                                Text(retrying ? "Connecting…" : "Try again").fontWeight(.semibold)
+                            }
+                        }
+                        .disabled(retrying)
+                    }
                 }
                 if client.isConnected {
                     Section { Button("Sign out", role: .destructive) { client.disconnect() } }
                 }
             }
             .navigationTitle("Servers")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await retry() } } label: { Image(systemName: "arrow.clockwise") }
+                        .disabled(retrying)
+                        .accessibilityLabel(client.isConnected ? "Check the servers again" : "Try again")
+                }
+            }
+            // Checks every server now and every 15 seconds while this screen is open.
+            .task(id: client.servers.map(\.id)) {
+                while !Task.isCancelled {
+                    await check()
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
         }
+    }
+
+    private func row(_ entry: ServerEntry) -> some View {
+        let state = online[entry.id]
+        let colour = state == nil ? Theme.muted : (state == true ? Theme.online : Theme.danger)
+        let word = state == nil ? "Checking" : (state == true ? "Online" : "Offline")
+        return HStack(spacing: 12) {
+            Circle().fill(colour).frame(width: 10, height: 10)
+                .overlay(Circle().stroke(colour.opacity(0.25), lineWidth: 3))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title).font(.system(size: 16, weight: .semibold))
+                HStack(spacing: 0) {
+                    Text("\(entry.detail) · ").foregroundStyle(Theme.muted)
+                    Text(word).foregroundStyle(colour)
+                }
+                .font(.system(size: 12)).lineLimit(1)
+            }
+            Spacer()
+            if entry.id == client.activeID {
+                Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                    .accessibilityLabel("In use")
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "Home can't be reached: the request timed out." when the server in use doesn't answer.
+    private func problem(_ error: String) -> String {
+        guard let active = client.servers.first(where: { $0.id == client.activeID }), online[active.id] == false else { return error }
+        return "\(active.title) can't be reached: \(error.prefix(1).lowercased())\(error.dropFirst())"
+    }
+
+    private func check() async {
+        let entries = client.servers
+        let client = self.client
+        let found = await withTaskGroup(of: (String, Bool).self) { group in
+            for entry in entries {
+                group.addTask { (entry.id, await client.reachable(entry)) }
+            }
+            var result: [String: Bool] = [:]
+            for await (id, up) in group { result[id] = up }
+            return result
+        }
+        if !Task.isCancelled { online = found }
+    }
+
+    /// Connects again to the server in use (when it isn't connected) and checks every dot.
+    private func retry() async {
+        retrying = true
+        defer { retrying = false }
+        online = [:]
+        if !client.isConnected { await client.connect() }
+        await check()
     }
 }
 
