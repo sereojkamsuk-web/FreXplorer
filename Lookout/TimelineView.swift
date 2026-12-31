@@ -4,9 +4,9 @@ import AVFoundation
 /// "−  1 h  +" in one pill: minus shows more time, plus shows less. Used by History and Timeline.
 /// Pinching can leave the zoom between two steps ("23 m"); − and + then go to the next step.
 struct ZoomPill: View {
-    /// How much of the day the timeline shows, from 5 minutes to 12 hours.
-    static let steps: [(Double, String)] = [(300, "5 m"), (600, "10 m"), (1800, "30 m"), (3600, "1 h"), (21600, "6 h"), (43200, "12 h")]
-    static var narrowest: Double { steps.first?.0 ?? 300 }
+    /// How much of the day the timeline shows, from 1 minute to 12 hours.
+    static let steps: [(Double, String)] = [(60, "1 m"), (600, "10 m"), (1800, "30 m"), (3600, "1 h"), (21600, "6 h"), (43200, "12 h")]
+    static var narrowest: Double { steps.first?.0 ?? 60 }
     static var widest: Double { steps.last?.0 ?? 43200 }
     let window: Double
     let change: (Double) -> Void
@@ -583,16 +583,25 @@ struct TimelineView: View {
 
     private var controls: some View {
         HStack(spacing: 0) {
+            // The clock is never cut off: it takes the room it needs and the buttons share the rest.
+            // Its seconds are 30% smaller than the hours and minutes.
+            let time = clock(model.center)
             VStack(alignment: .leading, spacing: 0) {
-                Text(clock(model.center))
-                    .font(.system(size: 21, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Theme.accent)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(String(time.prefix(5))).font(.system(size: 21, weight: .bold).monospacedDigit())
+                    Text(String(time.dropFirst(5))).font(.system(size: 14.7, weight: .bold).monospacedDigit())
+                }
+                .foregroundStyle(Theme.accent)
+                .lineLimit(1)
                 Text(Date(timeIntervalSince1970: model.center), format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    .font(.system(size: 10)).foregroundStyle(Theme.muted)
+                    .font(.system(size: 10)).foregroundStyle(Theme.muted).lineLimit(1)
             }
+            .fixedSize()
             .padding(.leading, 4)
+            .layoutPriority(1)
             .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
+            .accessibilityLabel(time)
+            Spacer(minLength: 6)
             HStack(spacing: 0) {
                 control("Back 5 minutes") { Task { await model.skip(-300, client) } } label: { Text("-5m") }
                 control("Back 10 seconds") { Task { await model.skip(-10, client) } } label: { Text("-10") }
@@ -603,22 +612,11 @@ struct TimelineView: View {
                 }
                 control("Forward 10 seconds") { Task { await model.skip(10, client) } } label: { Text("+10") }
                 control("Forward 5 minutes") { Task { await model.skip(300, client) } } label: { Text("+5m") }
-                // iOS's own menu, the same as in History.
-                Menu {
-                    Picker("Playback speed", selection: Binding(get: { Int(model.speed) }, set: { model.setSpeed(Float($0)) })) {
-                        ForEach([1, 2, 4, 8, 16], id: \.self) { value in
-                            Label("\(value)×", systemImage: value == 1 ? "play" : "forward").tag(value)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    Text("\(Int(model.speed))×")
-                        .font(.system(size: 11.2, weight: .bold)).foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Playback speed")
+                // The same speed menu as History, which doesn't blink while the clock moves.
+                SpeedMenu(speed: Int(model.speed)) { model.setSpeed(Float($0)) }
+                    .equatable()
             }
-            .frame(width: 252)
+            .frame(maxWidth: .infinity)
         }
         .frame(height: 40)
     }
