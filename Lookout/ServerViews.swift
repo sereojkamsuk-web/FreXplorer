@@ -17,47 +17,285 @@ private struct ChartPoint: Identifiable {
     let value: Double
 }
 
-/// A small line chart of one measurement over time.
-private struct StatChart: View {
+/// How a measurement is doing, in a word and a colour (2.62).
+private typealias Judge = (Double) -> (String, Color)
+
+private let busyJudge: Judge = { v in v < 50 ? ("Normal", Theme.online) : v < 80 ? ("Busy", Theme.alert) : ("Very busy", Theme.danger) }
+private let memoryJudge: Judge = { v in v < 80 ? ("Normal", Theme.online) : v < 90 ? ("High", Theme.alert) : ("Very high", Theme.danger) }
+private let speedJudge: Judge = { v in v < 20 ? ("Fast", Theme.online) : v < 50 ? ("OK", Theme.warning) : ("Slow", Theme.alert) }
+private let detectionsJudge: Judge = { v in v < 10 ? ("Quiet", Theme.online) : v < 40 ? ("Active", Theme.accent) : ("Busy", Theme.alert) }
+
+/// One colour per camera on the detections chart.
+private let seriesColours: [Color] = [0xFB923C, 0x60A5FA, 0x34D399, 0xF472B6, 0xFBBF24, 0x2DD4BF, 0xA78BFA, 0xF87171]
+    .map { Color(UIColor(hex: $0)) }
+
+/// A round top for a chart's scale: 1, 2 or 5 times a power of ten, a quarter above the highest value.
+private func niceTop(_ value: Double, cap: Double?) -> Double {
+    let wanted = max(value * 1.25, 1)
+    let power = pow(10, floor(log10(wanted)))
+    let step = [1.0, 2, 5, 10].first { $0 * power >= wanted } ?? 10
+    let top = step * power
+    if let cap { return min(top, cap) }
+    return top
+}
+
+private func figure(_ value: Double, _ decimals: Int) -> String {
+    String(format: "%.\(decimals)f", value)
+}
+
+/// A measurement over time, lower than before (62 points), with its number now, a word for how it's doing,
+/// the average and peak, and a finger held on the chart to read any moment (2.62).
+private struct StatCard: View {
+    let title: String
     let points: [ChartPoint]
     var unit = ""
-    var limit: Double? = nil
+    var decimals = 0
+    var cap: Double? = nil
+    var colour: Color = Theme.accent
+    var judge: Judge? = nil
+    var peakWord = "peak"
+    /// Several lines are added up for the number now (detections); otherwise averaged (detector speed).
+    var adds = true
+    var chips: [(String, String)] = []
+    @State private var selected: Date?
 
-    var body: some View {
-        if points.isEmpty {
-            Note("Collecting…")
-        } else {
-            chart.frame(height: 150)
-        }
+    private var names: [String] {
+        var seen: [String] = []
+        for p in points where !seen.contains(p.series) { seen.append(p.series) }
+        return seen
+    }
+    private var single: Bool { names.count <= 1 }
+    private func tint(of name: String) -> Color {
+        single ? colour : seriesColours[(names.firstIndex(of: name) ?? 0) % seriesColours.count]
+    }
+    private func line(_ name: String) -> [ChartPoint] { points.filter { $0.series == name } }
+    private var latest: [String: Double] {
+        var values: [String: Double] = [:]
+        for name in names { values[name] = line(name).last?.value }
+        return values
+    }
+    /// The number now: the value, or the total of all lines.
+    private var now: Double? {
+        if single { return points.last?.value }
+        let values = Array(latest.values)
+        guard !values.isEmpty else { return nil }
+        return adds ? values.reduce(0, +) : values.reduce(0, +) / Double(values.count)
     }
 
-    @ViewBuilder private var chart: some View {
-        let base = Chart(points) { p in
-            LineMark(x: .value("Time", p.time), y: .value("Value", p.value))
-                .foregroundStyle(by: .value("Series", p.series))
-                .interpolationMethod(.monotone)
+    /// The value at a held moment: the nearest point of each line, added up when there are several.
+    private func value(at date: Date) -> Double? {
+        let values = names.compactMap { name in line(name).min { abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date)) }?.value }
+        guard !values.isEmpty else { return nil }
+        return adds ? values.reduce(0, +) : values.reduce(0, +) / Double(values.count)
+    }
+
+    private var top: Double { niceTop(points.map(\.value).max() ?? 1, cap: cap) }
+
+    private var note: String {
+        if single || !adds {
+            let values = points.map(\.value)
+            guard !values.isEmpty else { return "" }
+            let average = values.reduce(0, +) / Double(values.count)
+            return "Average \(figure(average, decimals))\(unit) · \(peakWord) \(figure(values.max() ?? 0, decimals))\(unit)"
         }
+        guard let busiest = points.max(by: { $0.value < $1.value }), busiest.value > 0 else { return "Nothing detected lately" }
+        return "Busiest: \(busiest.series), \(figure(busiest.value, 0)) at \(clock(busiest.time.timeIntervalSince1970, seconds: false))"
+    }
+
+    var body: some View {
+        let held = selected.flatMap { date in value(at: date).map { (date, $0) } }
+        let shown = held?.1 ?? now
+        let word = held.map { (clock($0.0.timeIntervalSince1970, seconds: false), Theme.text) } ?? shown.flatMap { judge?($0) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.text)
+                    Group {
+                        if let held {
+                            Text("At \(clock(held.0.timeIntervalSince1970, seconds: false))").fontWeight(.bold).foregroundStyle(Theme.text)
+                            + Text(" · let go to see now")
+                        } else {
+                            Text(note)
+                        }
+                    }
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 4)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(shown.map { figure($0, decimals) } ?? "–")
+                        .font(.system(size: 22, weight: .heavy).monospacedDigit())
+                        .foregroundStyle(Theme.text)
+                    Text(unit.trimmingCharacters(in: .whitespaces))
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.muted)
+                    if let word {
+                        Text(word.0)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(word.1)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(word.1.opacity(0.15), in: Capsule())
+                            .padding(.leading, 4)
+                    }
+                }
+                .lineLimit(1)
+            }
+            if !single { legend.padding(.top, 8) }
+            if !chips.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(chips, id: \.0) { chip in
+                        (Text("\(chip.0) ") + Text(chip.1).fontWeight(.bold))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                .padding(.top, 8)
+            }
+            if points.isEmpty {
+                Note("Collecting…").padding(.top, 10)
+            } else {
+                chart.frame(height: 62).padding(.top, 10)
+                times.padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.line))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var chart: some View {
+        let scale = top
+        let last = single ? points.last : nil
+        let held = selected.flatMap { date in value(at: date).map { (date, $0) } }
+        return Chart {
+            ForEach(points) { p in
+                if single {
+                    AreaMark(x: .value("Time", p.time), yStart: .value("Bottom", 0.0), yEnd: .value("Value", min(p.value, scale)))
+                        .foregroundStyle(LinearGradient(colors: [colour.opacity(0.35), colour.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                }
+                LineMark(x: .value("Time", p.time), y: .value("Value", min(p.value, scale)), series: .value("Series", p.series))
+                    .foregroundStyle(tint(of: p.series))
+                    .lineStyle(StrokeStyle(lineWidth: single ? 2 : 1.6, lineJoin: .round))
+                    .interpolationMethod(.monotone)
+            }
+            if let last {
+                PointMark(x: .value("Time", last.time), y: .value("Value", min(last.value, scale)))
+                    .foregroundStyle(colour).symbolSize(36)
+            }
+            if let held {
+                RuleMark(x: .value("Held", held.0)).foregroundStyle(Theme.text.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1.2))
+                if single {
+                    PointMark(x: .value("Held", held.0), y: .value("Value", min(held.1, scale)))
+                        .foregroundStyle(colour).symbolSize(60)
+                }
+            }
+        }
+        .chartYScale(domain: 0...scale)
+        .chartXAxis(.hidden)
         .chartYAxis {
-            AxisMarks { value in
-                AxisGridLine().foregroundStyle(Theme.line)
+            AxisMarks(position: .trailing, values: [scale / 2, scale]) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [3, 4])).foregroundStyle(Theme.line)
                 AxisValueLabel {
-                    if let v = value.as(Double.self) { Text("\(Int(v))\(unit)").font(.system(size: 10)) }
+                    if let v = value.as(Double.self) {
+                        Text("\(v.rounded() == v ? String(Int(v)) : String(format: "%.1f", v))\(unit == "/s" ? "" : unit)")
+                            .font(.system(size: 9.5)).foregroundStyle(Theme.muted)
+                    }
                 }
             }
         }
-        .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                AxisValueLabel {
-                    if let d = value.as(Date.self) { Text(clock(d.timeIntervalSince1970, seconds: false)).font(.system(size: 10)) }
+        .chartLegend(.hidden)
+        .chartXSelection(value: $selected)
+    }
+
+    /// Three times under the chart: the start, the middle and now.
+    private var times: some View {
+        let first = points.map(\.time).min() ?? .now, end = points.map(\.time).max() ?? .now
+        let middle = first.addingTimeInterval(end.timeIntervalSince(first) / 2)
+        return HStack {
+            Text(clock(first.timeIntervalSince1970, seconds: false))
+            Spacer()
+            Text(clock(middle.timeIntervalSince1970, seconds: false))
+            Spacer()
+            Text("now")
+        }
+        .font(.system(size: 10, weight: .medium).monospacedDigit())
+        .foregroundStyle(Theme.muted)
+    }
+
+    /// Each line's name and colour with its number now.
+    private var legend: some View {
+        FlowRow(spacing: 12, lineSpacing: 4) {
+            ForEach(names, id: \.self) { name in
+                HStack(spacing: 4) {
+                    Circle().fill(tint(of: name)).frame(width: 8, height: 8)
+                    Text(name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text(figure(latest[name] ?? 0, 1)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.muted)
                 }
             }
         }
-        .chartLegend(Set(points.map(\.series)).count > 1 ? .visible : .hidden)
-        if let limit {
-            base.chartYScale(domain: 0...limit)
-        } else {
-            base
+    }
+}
+
+/// Lays its views out in rows, starting a new row when one is full.
+private struct FlowRow: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { y += row + lineSpacing; x = 0; row = 0 }
+            x += size.width + spacing
+            row = max(row, size.height)
+            widest = max(widest, x - spacing)
         }
+        return CGSize(width: proposal.width ?? widest, height: y + row)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX { y += row + lineSpacing; x = bounds.minX; row = 0 }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            row = max(row, size.height)
+        }
+    }
+}
+
+/// The graphics card when Frigate sends no numbers for it, and why (2.62).
+private struct NoGraphicsCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Graphics · iGPU").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.text)
+                Spacer()
+                Text("–").font(.system(size: 22, weight: .heavy)).foregroundStyle(Theme.muted)
+                Text("No numbers")
+                    .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Theme.muted.opacity(0.15), in: Capsule())
+            }
+            Text("Frigate isn't sending iGPU numbers. They appear once the cameras decode video on it, with hwaccel_args set to an Intel preset in the configuration.")
+                .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            NavigationLink { ConfigView() } label: {
+                Text("Open configuration ›").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.line))
     }
 }
 
@@ -83,15 +321,25 @@ struct SystemView: View {
             // Frigate's latest log lines, with Open live logs (2.59).
             if client.isAdmin { LogPreview() }
             if client.isAdmin {
-                Card(title: "Processor") { StatChart(points: series(["Processor"]) { p, _ in statNumber(p["cpu_usages"]["frigate.full_system"]["cpu"]) }, unit: "%", limit: 100) }
-                Card(title: "Memory") { StatChart(points: series(["Memory"]) { p, _ in statNumber(p["cpu_usages"]["frigate.full_system"]["mem"]) }, unit: "%", limit: 100) }
-                Card(title: "Detector speed") { StatChart(points: series(detectors) { p, n in statNumber(p["detectors"][n]["inference_speed"]) }, unit: " ms") }
-                Card(title: "Detections a second") {
-                    StatChart(points: series(Array(client.cameras.prefix(8))) { p, n in statNumber(p["cameras"][n]["detection_fps"]) })
+                // Lower charts with the number now and how it's doing (2.62), and the iGPU between Memory and Detector speed.
+                StatCard(title: "Processor", points: series(["Processor"]) { p, _ in statNumber(p["cpu_usages"]["frigate.full_system"]["cpu"]) },
+                         unit: "%", cap: 100, colour: Color(UIColor(hex: 0x60A5FA)), judge: busyJudge)
+                StatCard(title: "Memory", points: series(["Memory"]) { p, _ in statNumber(p["cpu_usages"]["frigate.full_system"]["mem"]) },
+                         unit: "%", cap: 100, colour: Color(UIColor(hex: 0x2DD4BF)), judge: memoryJudge)
+                let graphics = gpus.filter { !graphicsPoints($0).isEmpty }
+                if graphics.isEmpty {
+                    NoGraphicsCard()
+                } else {
+                    ForEach(graphics, id: \.self) { name in
+                        StatCard(title: graphicsTitle(name), points: graphicsPoints(name), unit: "%", cap: 100,
+                                 colour: Color(UIColor(hex: 0xFBBF24)), judge: busyJudge, chips: graphicsChips(name))
+                    }
                 }
-                if !gpus.isEmpty {
-                    Card(title: "Graphics card") { StatChart(points: series(gpus) { p, n in statNumber(p["gpu_usages"][n]["gpu"]) }, unit: "%", limit: 100) }
-                }
+                StatCard(title: "Detector speed", points: series(detectors) { p, n in statNumber(p["detectors"][n]["inference_speed"]) },
+                         unit: " ms", decimals: 1, colour: Theme.accent, judge: speedJudge, peakWord: "slowest", adds: false)
+                StatCard(title: "Detections a second",
+                         points: series(Array(client.cameras.prefix(8))) { p, n in statNumber(p["cameras"][n]["detection_fps"]) },
+                         unit: "/s", judge: detectionsJudge)
             }
             Card(title: "Cameras") {
                 ForEach(client.cameras, id: \.self) { cam in
@@ -151,6 +399,28 @@ struct SystemView: View {
                 }
                 try? await Task.sleep(for: .seconds(15))
             }
+        }
+    }
+
+    private func graphicsPoints(_ name: String) -> [ChartPoint] {
+        series([name]) { p, n in statNumber(p["gpu_usages"][n]["gpu"]) }
+    }
+
+    /// "Graphics · Intel iGPU" for Frigate's intel-vaapi or intel-qsv, otherwise the name it gives.
+    private func graphicsTitle(_ name: String) -> String {
+        let lower = name.lowercased()
+        if lower.contains("intel") { return "Graphics · Intel iGPU" }
+        if lower.contains("amd") { return "Graphics · AMD" }
+        if lower.contains("nvidia") || lower.contains("nvenc") { return "Graphics · NVIDIA" }
+        return "Graphics · \(name)"
+    }
+
+    /// Video decode, encode and memory, when Frigate sends them.
+    private func graphicsChips(_ name: String) -> [(String, String)] {
+        let g = now["gpu_usages"][name]
+        return [("Video decode", "dec"), ("Encode", "enc"), ("Memory", "mem")].compactMap { label, key in
+            guard let v = statNumber(g[key]) else { return nil }
+            return (label, "\(Int(v.rounded()))%")
         }
     }
 
