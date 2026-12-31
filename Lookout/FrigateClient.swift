@@ -554,12 +554,76 @@ final class FrigateClient: ObservableObject {
         return needed
     }
 
+    /// A clip of a recording for the share sheet. Frigate's clip address is tried up to three times,
+    /// because a dropped connection (as on mobile data through a VPN) often works on the next try.
+    /// If it still fails, Frigate makes the same part as a short export, which is downloaded and
+    /// then deleted again.
+    func shareClip(camera: String, from: Double, to: Double) async throws -> URL {
+        var problem: Error?
+        for attempt in 0..<3 {
+            do {
+                return try await exportClip(camera: camera, from: from, to: to)
+            } catch let error as URLError {
+                problem = error
+                if Task.isCancelled { throw error }
+                try? await Task.sleep(for: .milliseconds(700 * (attempt + 1)))
+            } catch let error as FrigateError where error.message == FrigateClient.nothingRecorded {
+                throw error
+            } catch {
+                problem = error
+                break
+            }
+        }
+        do {
+            return try await clipByExport(camera: camera, from: from, to: to)
+        } catch {
+            throw problem ?? error
+        }
+    }
+
+    static let nothingRecorded = "Nothing is recorded in that part yet."
+
+    private func clipByExport(camera: String, from: Double, to: Double) async throws -> URL {
+        let tag = "FriXplorer share \(Int(Date().timeIntervalSince1970))"
+        let reply = try await call("POST", "api/export/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))",
+                                   ["source": "recordings", "name": tag])
+        var id = reply["export_id"].string
+        var path: String?
+        let deadline = Date().addingTimeInterval(180)
+        while path == nil, Date() < deadline {
+            try await Task.sleep(for: .seconds(2))
+            let list = ((try? await json("api/exports")) ?? .null).array
+            guard let found = list.first(where: { (id != nil && $0["id"].string == id) || $0["name"].string == tag }) else { continue }
+            id = found["id"].string
+            if !(found["in_progress"].bool ?? false) { path = found["video_path"].string }
+        }
+        guard let path else { throw FrigateError(message: "Frigate took too long to make the clip.") }
+        defer {
+            // The export was only a way to get the file: take it off the server again.
+            if let id {
+                Task {
+                    do { _ = try await call("POST", "api/exports/delete", ["ids": [id]]) }
+                    catch { _ = try? await call("DELETE", "api/export/\(id)") }
+                }
+            }
+        }
+        var last: Error?
+        for attempt in 0..<3 {
+            do { return try await download(mediaPath(path), as: "\(camera)-\(Int(from)).mp4") }
+            catch {
+                last = error
+                try? await Task.sleep(for: .milliseconds(700 * (attempt + 1)))
+            }
+        }
+        throw last ?? FrigateError(message: "The clip could not be downloaded.")
+    }
+
     func exportClip(camera: String, from: Double, to: Double) async throws -> URL {
         var request = URLRequest(url: try url("api/\(camera)/start/\(Int(from))/end/\(Int(to.rounded(.up)))/clip.mp4"))
         request.timeoutInterval = 300
         let data = try await send(request)
         // An almost empty answer means nothing was recorded in that part yet.
-        guard data.count > 2048 else { throw FrigateError(message: "Nothing is recorded in that part yet.") }
+        guard data.count > 2048 else { throw FrigateError(message: FrigateClient.nothingRecorded) }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(camera)-\(Int(from)).mp4")
         try (HEVCLabel.relabelled(data) ?? data).write(to: file, options: .atomic)
         return file

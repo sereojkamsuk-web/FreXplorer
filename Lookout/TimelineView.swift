@@ -2,28 +2,42 @@ import SwiftUI
 import AVFoundation
 
 /// "−  1 h  +" in one pill: minus shows more time, plus shows less. Used by History and Timeline.
+/// Pinching can leave the zoom between two steps ("23 m"); − and + then go to the next step.
 struct ZoomPill: View {
-    /// How much of the day the timeline shows, from 10 minutes to 12 hours.
-    static let steps: [(Double, String)] = [(600, "10 m"), (1800, "30 m"), (3600, "1 h"), (21600, "6 h"), (43200, "12 h")]
+    /// How much of the day the timeline shows, from 5 minutes to 12 hours.
+    static let steps: [(Double, String)] = [(300, "5 m"), (600, "10 m"), (1800, "30 m"), (3600, "1 h"), (21600, "6 h"), (43200, "12 h")]
+    static var narrowest: Double { steps.first?.0 ?? 300 }
+    static var widest: Double { steps.last?.0 ?? 43200 }
     let window: Double
     let change: (Double) -> Void
 
+    /// "5 m", "23 m", "1 h", "2.5 h".
+    static func label(_ window: Double) -> String {
+        if let step = steps.first(where: { abs($0.0 - window) < 1 }) { return step.1 }
+        if window < 5400 { return "\(Int((window / 60).rounded())) m" }
+        let hours = (window / 360).rounded() / 10
+        return hours == hours.rounded() ? "\(Int(hours)) h" : String(format: "%.1f h", hours)
+    }
+
     var body: some View {
         let steps = ZoomPill.steps
-        let index = steps.firstIndex { $0.0 == window } ?? steps.firstIndex { $0.0 == 3600 } ?? 0
+        let wider = steps.first { $0.0 > window + 1 }
+        let closer = steps.last { $0.0 < window - 1 }
+        let text = ZoomPill.label(window)
         HStack(spacing: 0) {
-            button("minus", "Show more time", enabled: index < steps.count - 1) { change(steps[index + 1].0) }
-            Text(steps[index].1)
+            button("minus", "Show more time", enabled: wider != nil) { if let wider { change(wider.0) } }
+            Text(text)
                 .font(.system(size: 12, weight: .bold).monospacedDigit())
                 .foregroundStyle(Theme.accent)
                 .frame(minWidth: 34)
-            button("plus", "Show less time", enabled: index > 0) { change(steps[index - 1].0) }
+                .lineLimit(1)
+            button("plus", "Show less time", enabled: closer != nil) { if let closer { change(closer.0) } }
         }
         .frame(height: 31)
         .background(Theme.selected, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.accent, lineWidth: 1.5))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Timeline zoom, \(steps[index].1)")
+        .accessibilityLabel("Timeline zoom, \(text)")
     }
 
     private func button(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {

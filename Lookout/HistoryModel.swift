@@ -322,7 +322,7 @@ final class HistoryModel: ObservableObject {
         defer { preparing = false }
         message = nil
         do {
-            let file = ShareFile(url: try await client.exportClip(camera: camera, from: a, to: b))
+            let file = ShareFile(url: try await client.shareClip(camera: camera, from: a, to: b))
             self.selection = nil
             return file
         } catch {

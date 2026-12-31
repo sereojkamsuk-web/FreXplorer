@@ -6,6 +6,10 @@ struct Timeline: View {
     @ObservedObject var model: HistoryModel
     @State private var dragStart: Double?
     @State private var startHandle: Bool?
+    /// The zoom when two fingers came down, while pinching.
+    @State private var pinchStart: Double?
+    /// A pinch happened during this touch, so lifting the fingers doesn't jump or play.
+    @State private var pinched = false
 
     var body: some View {
         GeometryReader { geo in
@@ -14,6 +18,20 @@ struct Timeline: View {
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { changed($0, width: geo.size.width) }
                     .onEnded { ended($0, width: geo.size.width) })
+                // Two fingers: pinch out to see less time, in to see more, around the playhead.
+                .simultaneousGesture(MagnifyGesture()
+                    .onChanged { value in
+                        if pinchStart == nil {
+                            pinchStart = model.window
+                            pinched = true
+                            // Undo any sliding the first finger started.
+                            if let dragStart { model.center = dragStart }
+                            model.scrubbing = false
+                        }
+                        let wanted = (pinchStart ?? model.window) / max(Double(value.magnification), 0.01)
+                        model.setWindow(min(max(wanted, ZoomPill.narrowest), ZoomPill.widest).rounded())
+                    }
+                    .onEnded { _ in pinchStart = nil })
         }
         .frame(height: 37)
         .accessibilityElement()
@@ -28,6 +46,7 @@ struct Timeline: View {
     }
 
     private func changed(_ drag: DragGesture.Value, width: CGFloat) {
+        if pinched { return }
         if let selection = model.selection {
             let touched = time(at: drag.location.x, width: width)
             if startHandle == nil {
@@ -46,6 +65,11 @@ struct Timeline: View {
     private func ended(_ drag: DragGesture.Value, width: CGFloat) {
         startHandle = nil
         model.scrubbing = false
+        if pinched {
+            pinched = false
+            dragStart = nil
+            return
+        }
         guard model.selection == nil else { return }
         let tapped = abs(drag.translation.width) < 4
         let target = tapped ? time(at: drag.location.x, width: width) : model.center
