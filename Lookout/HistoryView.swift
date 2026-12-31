@@ -31,6 +31,17 @@ struct HistoryView: View {
             video
                 .frame(width: videoWidth, height: videoHeight)
                 .background(.black)
+                .overlay(alignment: .bottomLeading) {
+                    if model.pinning {
+                        let time = model.activePin == 1 ? model.pinOne : model.pinTwo
+                        Text("Pin \(model.activePin) · \(clock(time))")
+                            .font(.system(size: 11, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(.black.opacity(0.6), in: Capsule())
+                            .padding(10)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .frame(maxWidth: .infinity)
             panel.padding(.horizontal, 8)
@@ -174,8 +185,8 @@ struct HistoryView: View {
             if let message = model.message {
                 Text(message).font(.system(size: 12)).foregroundStyle(Theme.danger).lineLimit(2)
             } else if model.selection != nil, model.purpose != .delete {
-                Text(model.purpose == .share ? "Drag the cyan ends to choose the part to share"
-                                             : "Drag the cyan ends to choose the part to keep on Frigate")
+                Text(model.purpose == .share ? "Pin 1 is where you were watching. Drag pin 2 to where the part ends."
+                                             : "Pin 1 is where you were watching. Drag pin 2 to where the part to keep ends.")
                     .font(.system(size: 11)).foregroundStyle(Theme.share).lineLimit(1).minimumScaleFactor(0.8)
             } else {
                 legend

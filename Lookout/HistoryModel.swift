@@ -36,6 +36,13 @@ final class HistoryModel: ObservableObject {
     @Published var reviews: [ReviewItem] = []
     @Published var selection: ClosedRange<Double>?
     @Published var purpose: SelectionPurpose = .delete
+    /// Sharing and exporting choose their part with two pins: pin 1 starts at the playhead,
+    /// pin 2 moves freely. The selection is always the stretch between them.
+    @Published var pinOne: Double = 0
+    @Published var pinTwo: Double = 0
+    /// The pin last touched, whose moment the video shows.
+    @Published var activePin = 1
+    @Published var draggingPin: Int?
     /// A clip is being downloaded to share.
     @Published var preparing = false
     @Published var plan: DeletePlan?
@@ -228,24 +235,45 @@ final class HistoryModel: ObservableObject {
             selection = (end - window * 0.2)...end
             return
         }
-        // Sharing or exporting starts on the alert being watched, else the minute before the playhead,
-        // zoomed in so the part fills at least a tenth of the timeline and its ends are easy to drag.
-        let (a, b) = clipRange()
-        if window > (b - a) * 10 {
-            window = ZoomPill.steps.map(\.0).last { $0 <= (b - a) * 10 } ?? ZoomPill.steps[0].0
+        // Pin 1 goes where you were watching and pin 2 a minute later (a minute earlier when that
+        // would be in the future), zoomed so a minute fills at least a tenth of the timeline.
+        let at = (isLive ? now : min(center, now)).rounded()
+        pinOne = at
+        pinTwo = at + 60 <= now ? at + 60 : at - 60
+        activePin = 1
+        draggingPin = nil
+        if window > 600 {
+            window = ZoomPill.steps.map(\.0).last { $0 <= 600 } ?? ZoomPill.steps[0].0
         }
-        selection = a...b
+        updatePinnedSelection()
     }
 
-    private func clipRange() -> (Double, Double) {
-        let at = isLive ? now : center
-        if let item = reviews.first(where: {
-            $0.camera == camera && $0.start_time - 2 <= at && at <= ($0.end_time ?? now)
-        }) {
-            return (item.start_time - 3, min((item.end_time ?? now) + 3, now))
-        }
-        let end = min(at, now)
-        return (end - 60, end)
+    var pinning: Bool { selection != nil && purpose != .delete }
+
+    private func updatePinnedSelection() {
+        let low = min(pinOne, pinTwo), high = max(pinOne, pinTwo)
+        selection = low...max(high, low + 1)
+    }
+
+    /// Moves a pin to a moment on the timeline and shows that moment in the video.
+    func movePin(_ number: Int, to time: Double) {
+        let value = min(time, now).rounded()
+        if number == 1 { pinOne = value } else { pinTwo = value }
+        activePin = number
+        updatePinnedSelection()
+        show(moment: value)
+    }
+
+    /// Nudges pin 2, for VoiceOver.
+    func nudgePin(by seconds: Double) {
+        movePin(2, to: pinTwo + seconds)
+    }
+
+    private func show(moment time: Double) {
+        guard !isLive, let position = playerTime(time) else { return }
+        let tolerance = CMTime(seconds: 0.2, preferredTimescale: 600)
+        player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
+                    toleranceBefore: tolerance, toleranceAfter: tolerance)
     }
 
     /// Moves whichever end of the selection is nearer to the finger.
@@ -261,7 +289,8 @@ final class HistoryModel: ObservableObject {
 
     func setWindow(_ value: Double) {
         window = value
-        guard let current = selection else { return }
+        // Pins stay on their times when zooming.
+        guard let current = selection, purpose == .delete else { return }
         let low = max(current.lowerBound, center - value / 2)
         let high = min(current.upperBound, center + value / 2, now)
         selection = high - low >= 1 ? low...high : (center - value * 0.1)...min(center + value * 0.1, now)
