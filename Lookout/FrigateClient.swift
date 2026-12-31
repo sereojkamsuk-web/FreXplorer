@@ -11,7 +11,7 @@ struct Segment: Decodable, Identifiable {
 }
 
 struct ReviewItem: Decodable, Identifiable {
-    struct Detail: Decodable { let objects: [String]? }
+    struct Detail: Decodable { let objects: [String]?; let zones: [String]? }
     let id: String
     let camera: String
     let start_time: Double

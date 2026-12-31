@@ -13,6 +13,10 @@ struct ReviewView: View {
     @State private var showReviewed = false
     @State private var choosingDay = false
     @State private var path: [String] = []
+    /// The alert whose clip plays in the pop-up over the list.
+    @State private var popup: ReviewItem?
+    /// The list as it was when the pop-up opened, so newer and older stay put while it is open.
+    @State private var popupList: [ReviewItem] = []
     @State private var error: String?
     @State private var loading = false
     @State private var summary: JSON = .null
@@ -90,6 +94,38 @@ struct ReviewView: View {
             .sheet(item: $exporting) { ExportSheet(preset: $0) }
             .confirmation($confirm)
             .notice($notice)
+        }
+        .overlay {
+            if let item = popup, let index = popupList.firstIndex(where: { $0.id == item.id }) {
+                ClipPopup(item: item, hasNewer: index > 0, hasOlder: index < popupList.count - 1,
+                          close: {
+                              withAnimation(.easeOut(duration: 0.2)) { popup = nil }
+                              // Seen alerts leave the list now (unless Show reviewed is on).
+                              Task { await load() }
+                          },
+                          move: { step in
+                              let next = index + step
+                              if popupList.indices.contains(next) { open(popupList[next]) }
+                          },
+                          openInHistory: {
+                              popup = nil
+                              router.history(camera: item.camera, at: item.start_time - 3)
+                          })
+                .transition(.opacity)
+            }
+        }
+    }
+
+    /// Plays an alert's clip in the pop-up and marks it seen (the list itself waits until the pop-up closes).
+    private func open(_ item: ReviewItem) {
+        if popup == nil { popupList = items }
+        withAnimation(.easeOut(duration: 0.2)) { popup = item }
+        guard item.has_been_reviewed != true else { return }
+        Task {
+            try? await client.call("POST", "api/reviews/viewed", ["ids": [item.id], "reviewed": true])
+            if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].has_been_reviewed = true }
+            if let i = popupList.firstIndex(where: { $0.id == item.id }) { popupList[i].has_been_reviewed = true }
+            await loadSummary()
         }
     }
 
@@ -184,7 +220,7 @@ struct ReviewView: View {
                         if picking {
                             if picked.contains(item.id) { picked.remove(item.id) } else { picked.insert(item.id) }
                         } else {
-                            path = [item.id]
+                            open(item)
                         }
                     }
                     .contextMenu {
