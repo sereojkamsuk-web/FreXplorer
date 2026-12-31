@@ -80,6 +80,8 @@ enum Theme {
     static var share: Color { dynamic(dark: 0x22D3EE, light: 0x0891B2) }
     static var onShare: Color { dynamic(dark: 0x062A33, light: 0xFFFFFF) }
     static var online: Color { dynamic(dark: 0x34C759, light: 0x16A34A) }
+    /// A true red fill with white text, for the Restart button (2.61).
+    static var restart: Color { dynamic(dark: 0xEF4444, light: 0xDC2626) }
 }
 
 extension UIColor {

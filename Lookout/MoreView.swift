@@ -17,6 +17,10 @@ struct MoreView: View {
     /// The last look at Frigate failed, and when the last look was.
     @State private var failed = false
     @State private var checked: Date?
+    @State private var showingStatus = false
+    /// When a restart was sent; cleared once Frigate answers with a fresh up time (2.61).
+    @State private var restartSent: Date?
+    @State private var pollNow = false
 
     var body: some View {
         NavigationStack {
@@ -29,11 +33,9 @@ struct MoreView: View {
                         Text(client.signedInUser).foregroundStyle(Theme.muted)
                     }
                     .font(.system(size: 12))
-                    // The server and how it's doing; tap for the Status page (2.59).
-                    NavigationLink { SystemView() } label: {
-                        ServerCard(stats: stats, failed: failed, checked: checked)
-                    }
-                    .buttonStyle(.plain)
+                    // The server and how it's doing; tap for the Status page (2.59), Restart beside Status (2.61).
+                    ServerCard(stats: stats, failed: failed, checked: checked, restartSent: restartSent,
+                               onRestart: askRestart, onStatus: { showingStatus = true })
                     // Server options first: the servers, how Frigate is doing, and its settings file (2.58).
                     MenuSection(title: "Server") {
                         link("server.rack", "Manage servers", "\(client.serverName) · \(client.isAdmin ? "Admin" : "Viewer")") { ConnectionView() }
@@ -69,19 +71,6 @@ struct MoreView: View {
                         if !client.username.isEmpty {
                             button("key", "Change my password", "") { changingPassword = true }
                         }
-                        if client.isAdmin {
-                            button("power", "Restart Frigate", "Cameras stop for a moment") {
-                                confirm = Confirmation(title: "Restart Frigate?", message: "Recording and detection stop for a moment.",
-                                                       button: "Restart") {
-                                    Task {
-                                        do {
-                                            try await client.call("POST", "api/restart")
-                                            notice = "Frigate is restarting"
-                                        } catch { notice = error.localizedDescription }
-                                    }
-                                }
-                            }
-                        }
                         button("safari", "Open in the browser", "Frigate's own web page") {
                             if let base = client.base { openURL(base) }
                         }
@@ -108,27 +97,60 @@ struct MoreView: View {
             // Also opened from other screens, such as "Objects seen here" on a camera.
             .navigationDestination(isPresented: $router.showObjects) { ObjectsView(embedded: true) }
             .navigationDestination(isPresented: $openConfig) { ConfigView() }
+            .navigationDestination(isPresented: $showingStatus) { SystemView() }
             .sheet(isPresented: $changingPassword) { PasswordSheet(user: client.username, own: true) }
             .confirmation($confirm)
             .notice($notice)
             .task(id: client.activeID) {
-                // Every 10 seconds while More is open, so the card stays up to date.
+                // Every 10 seconds while More is open, so the card stays up to date; every 3 while restarting.
                 stats = nil
                 failed = false
                 checked = nil
+                restartSent = nil
                 while !Task.isCancelled {
                     do {
-                        stats = try await client.stats()
+                        let fresh = try await client.stats()
+                        stats = fresh
                         failed = false
+                        // Back once its up time is shorter than the time since the restart was sent.
+                        if let sent = restartSent, let up = fresh.service?.uptime, up < Date().timeIntervalSince(sent) + 2 {
+                            restartSent = nil
+                            notice = "Frigate is running again"
+                        }
                     } catch {
                         if Task.isCancelled { break }
                         failed = true
                     }
                     checked = Date()
-                    try? await Task.sleep(for: .seconds(10))
+                    if let sent = restartSent, Date().timeIntervalSince(sent) > 300 { restartSent = nil }
+                    let wait = restartSent == nil ? 10 : 3
+                    for _ in 0..<wait {
+                        try? await Task.sleep(for: .seconds(1))
+                        if Task.isCancelled || pollNow { break }
+                    }
+                    pollNow = false
                 }
             }
         }
+    }
+
+    private func askRestart() {
+        confirm = Confirmation(title: "Restart Frigate on \(client.serverName)?",
+                               message: "Recording and live view stop for about a minute while Frigate starts again.",
+                               button: "Restart") { Task { await restart() } }
+    }
+
+    private func restart() async {
+        do {
+            try await client.call("POST", "api/restart", timeout: 15)
+        } catch let error as FrigateError {
+            notice = error.message
+            return
+        } catch {
+            // Frigate can drop the connection as it goes down; carry on as restarting.
+        }
+        restartSent = Date()
+        pollNow = true
     }
 
     private var recordingsDisk: ServerStats.Service.Disk? { stats?.service?.storage?["/media/frigate/recordings"] }
@@ -180,16 +202,23 @@ struct ServerCard: View {
     let stats: ServerStats?
     let failed: Bool
     let checked: Date?
+    var restartSent: Date? = nil
+    var onRestart: () -> Void = {}
+    var onStatus: () -> Void = {}
+    @State private var spin = false
 
-    private enum Health { case checking, running, unreachable }
+    private enum Health { case checking, running, unreachable, restarting }
 
-    private var state: Health { failed ? .unreachable : stats == nil ? .checking : .running }
+    private var state: Health {
+        restartSent != nil ? .restarting : failed ? .unreachable : stats == nil ? .checking : .running
+    }
 
     private var colour: Color {
         switch state {
         case .running: Theme.online
         case .unreachable: Theme.danger
         case .checking: Theme.muted
+        case .restarting: Theme.alert
         }
     }
 
@@ -198,6 +227,7 @@ struct ServerCard: View {
         case .running: "Running"
         case .unreachable: "Can't reach"
         case .checking: "Checking"
+        case .restarting: "Restarting"
         }
     }
 
@@ -227,6 +257,10 @@ struct ServerCard: View {
     }
 
     private func checkedText(_ now: Date) -> String {
+        if let restartSent {
+            let seconds = max(0, Int(now.timeIntervalSince(restartSent)))
+            return seconds < 60 ? "Sent \(seconds) s ago" : "Sent \(seconds / 60) min ago"
+        }
         guard let checked else { return "Checking…" }
         let seconds = max(0, Int(now.timeIntervalSince(checked)))
         let ago = seconds < 60 ? "\(seconds) s ago" : "\(seconds / 60) min ago"
@@ -239,7 +273,17 @@ struct ServerCard: View {
             HStack(spacing: 12) {
                 ZStack {
                     Circle().fill(Theme.accent.opacity(0.12))
-                    Circle().strokeBorder(colour, lineWidth: 3)
+                    if state == .restarting {
+                        // A turning orange ring while Frigate starts again.
+                        Circle().inset(by: 1.5).trim(from: 0, to: 0.75)
+                            .stroke(colour, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(spin ? 360 : 0))
+                            .animation(.linear(duration: 1.2).repeatForever(autoreverses: false), value: spin)
+                            .onAppear { spin = true }
+                            .onDisappear { spin = false }
+                    } else {
+                        Circle().strokeBorder(colour, lineWidth: 3)
+                    }
                     Image(systemName: "server.rack")
                         .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(Theme.accent)
@@ -253,7 +297,11 @@ struct ServerCard: View {
                             .lineLimit(1)
                         Spacer(minLength: 6)
                         HStack(spacing: 6) {
-                            Circle().fill(colour).frame(width: 8, height: 8)
+                            if state == .restarting {
+                                ProgressView().controlSize(.mini).tint(colour)
+                            } else {
+                                Circle().fill(colour).frame(width: 8, height: 8)
+                            }
                             Text(stateText)
                         }
                         .font(.system(size: 13.5, weight: .bold))
@@ -274,30 +322,63 @@ struct ServerCard: View {
                 Theme.line.frame(width: 1, height: 30)
                 metric(client.signedInUser.isEmpty ? "–" : client.signedInUser, client.isAdmin ? "Admin" : "Viewer")
             }
+            .opacity(state == .restarting ? 0.5 : 1)
             .padding(.vertical, 10)
             .overlay(alignment: .top) { Theme.line.frame(height: 1) }
             .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
             .padding(.top, 14)
-            HStack {
+            // A little bigger (2.61): when it last checked, then a red Restart (admins) and Status.
+            HStack(spacing: 8) {
                 SwiftUI.TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(checkedText(context.date))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
-                Spacer()
-                Text("Status ›").fontWeight(.semibold).foregroundStyle(Theme.accent)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(state == .restarting ? Theme.alert : Theme.muted)
+                Spacer(minLength: 4)
+                if client.isAdmin {
+                    Button(action: onRestart) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .bold))
+                            Text(state == .restarting ? "Restarting…" : "Restart")
+                        }
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(Theme.restart, in: Capsule())
+                        .opacity(state == .restarting ? 0.45 : 1)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state == .restarting)
+                    .accessibilityLabel(state == .restarting ? "Restarting Frigate" : "Restart Frigate")
+                }
+                Button(action: onStatus) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "waveform.path.ecg").font(.system(size: 12, weight: .bold))
+                        Text("Status ›")
+                    }
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background(Theme.accent.opacity(0.15), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.5)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Status")
+                .accessibilityHint("Opens the Status page")
             }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Theme.muted)
-            .padding(.top, 9)
+            .padding(.top, 10)
         }
-        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
+        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 12)
         .background(
             LinearGradient(colors: [Theme.accent.opacity(0.14), Theme.card], startPoint: .topLeading, endPoint: .center),
             in: RoundedRectangle(cornerRadius: 22)
         )
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.line))
         .contentShape(RoundedRectangle(cornerRadius: 22))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the Status page")
+        // The rest of the card still opens Status.
+        .onTapGesture(perform: onStatus)
+        .accessibilityElement(children: .contain)
     }
 
     private func metric(_ value: String, _ label: String) -> some View {

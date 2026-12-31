@@ -49,6 +49,8 @@ final class HistoryModel: ObservableObject {
     @Published var message: String?
     @Published var busy = false
     var scrubbing = false
+    /// Where a slide of the bar started, so the bar and the video can show how far it has gone (2.61).
+    @Published var scrubFrom: Double?
 
     let player = AVPlayer()
     private var pieces: [Piece] = []

@@ -42,6 +42,28 @@ struct HistoryView: View {
                             .padding(10)
                     }
                 }
+                // While sliding the bar: how far, and where it will play from (2.61).
+                .overlay(alignment: .bottom) {
+                    if let from = model.scrubFrom, abs(model.center - from) >= 1 {
+                        let back = model.center < from
+                        let distance = distanceText(abs(model.center - from))
+                        let live = model.center >= model.now - 5
+                        VStack(spacing: 1) {
+                            Text(back ? "‹‹ \(distance) back" : "\(distance) on ››")
+                                .font(.system(size: 16, weight: .heavy).monospacedDigit())
+                                .foregroundStyle(.white)
+                            Text(live ? "Goes back to live" : "Plays from \(clock(model.center))")
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(Theme.accent)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.accent, lineWidth: 1.5))
+                        .padding(.bottom, 12)
+                        .allowsHitTesting(false)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .frame(maxWidth: .infinity)
             panel.padding(.horizontal, 8)
@@ -634,4 +656,13 @@ struct SpeedMenu: View, Equatable {
         }
         .accessibilityLabel("Playback speed")
     }
+}
+
+/// "45 s", "2 min 30 s", "1 h 5 min": how far the History bar has been slid.
+func distanceText(_ seconds: Double) -> String {
+    let s = Int(seconds.rounded())
+    if s < 60 { return "\(s) s" }
+    if s < 3600 { return s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s" }
+    let minutes = (s % 3600) / 60
+    return minutes == 0 ? "\(s / 3600) h" : "\(s / 3600) h \(minutes) min"
 }

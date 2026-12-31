@@ -40,6 +40,7 @@ struct Timeline: View {
                         // Undo any sliding the first finger started.
                         if let dragStart { model.center = dragStart }
                         model.scrubbing = false
+                        model.scrubFrom = nil
                     }
                     let wanted = (pinchStart ?? model.window) / max(Double(value.magnification), 0.01)
                     model.setWindow(min(max(wanted, ZoomPill.narrowest), ZoomPill.widest).rounded())
@@ -126,7 +127,10 @@ struct Timeline: View {
             }
             model.drag(handle: startHandle ?? true, to: touched)
         } else {
-            if dragStart == nil { dragStart = model.center }
+            if dragStart == nil {
+                dragStart = model.center
+                model.scrubFrom = model.center
+            }
             model.scrubbing = true
             let moved = Double(drag.translation.width / max(width, 1)) * model.window
             model.center = min((dragStart ?? model.center) - moved, model.now)
@@ -137,6 +141,7 @@ struct Timeline: View {
         startHandle = nil
         model.draggingPin = nil
         model.scrubbing = false
+        model.scrubFrom = nil
         if pinched {
             pinched = false
             dragStart = nil
@@ -187,6 +192,23 @@ struct Timeline: View {
         piece(low, min(low + model.window, model.now), y: lane, height: laneHeight, color: Theme.line, minimum: 0)
         for item in model.reviews where item.camera == model.camera {
             piece(item.start_time, item.end_time ?? model.now, y: lane, height: laneHeight, color: item.color, minimum: 6)
+        }
+
+        // While sliding: the stretch from where the slide started to the playhead, with a dashed line at the start (2.61).
+        if let from = model.scrubFrom, abs(model.center - from) >= 1 {
+            let start = x(from), middle = size.width / 2
+            let left = min(start, middle), right = max(start, middle)
+            if right > 0 && left < size.width {
+                let band = Path(roundedRect: CGRect(x: left, y: 1, width: right - left, height: size.height - 2), cornerRadius: 4)
+                context.fill(band, with: .color(Theme.accent.opacity(0.25)))
+            }
+            if start >= -2 && start <= size.width + 2 {
+                var line = Path()
+                line.move(to: CGPoint(x: start, y: 0))
+                line.addLine(to: CGPoint(x: start, y: size.height))
+                context.stroke(line, with: .color(Theme.accent), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                context.fill(Path(ellipseIn: CGRect(x: start - 3.5, y: -1, width: 7, height: 7)), with: .color(Theme.accent))
+            }
         }
 
         if model.pinning, let selection = model.selection {
