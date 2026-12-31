@@ -121,6 +121,12 @@ struct CamerasView: View {
             }
     }
 
+    /// How clearly the next server's name shows: fully after 30 points of swipe.
+    private var edgeStrength: Double {
+        let distance: CGFloat = abs(swipe) / 30
+        return Double(Swift.min(distance, 1))
+    }
+
     /// While swiping: the name of the server you'd go to, at the edge it comes from.
     @ViewBuilder private var edgeName: some View {
         if abs(swipe) > 8, let next = neighbour(forward: swipe < 0) {
@@ -135,7 +141,7 @@ struct CamerasView: View {
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
-            .opacity(min(1, abs(swipe) / 30))
+            .opacity(edgeStrength)
             .offset(x: swipe < 0 ? 6 : -6)
             .allowsHitTesting(false)
         }
