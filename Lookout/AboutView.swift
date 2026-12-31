@@ -50,6 +50,8 @@ struct AboutView: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 14).padding(.top, -8)
 
+            widgetCheck
+
             VStack(spacing: 0) {
                 link("Frigate documentation", "https://docs.frigate.video")
                 link("FriXplorer on GitHub", "https://github.com/sereojkamsuk-web/FreXplorer", last: true)
@@ -82,11 +84,32 @@ struct AboutView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func info(_ title: String, _ value: String, last: Bool = false) -> some View {
+    /// What Sideloadly gave this install, to find out why the widget can't share the app's settings (2.53).
+    private var widgetCheck: some View {
+        let keychain = WidgetShare.keychainItem
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("WIDGET CHECK")
+                .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.muted)
+                .padding(.horizontal, 14)
+            VStack(spacing: 0) {
+                info("App ID", Bundle.main.bundleIdentifier ?? "Unknown")
+                info("Team", WidgetShare.team ?? "Unknown", colour: WidgetShare.team == nil ? .orange : Theme.muted)
+                info("App group", WidgetShare.group ?? "Not allowed", colour: WidgetShare.group == nil ? .orange : Theme.online)
+                info("Shared keychain", keychain.text, colour: keychain.good ? Theme.online : .orange)
+                info("Signing allows", WidgetShare.signing, last: true)
+            }
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
+            Text("What Sideloadly gave this install. Send a screenshot of this and the test widget.")
+                .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                .padding(.horizontal, 14)
+        }
+    }
+
+    private func info(_ title: String, _ value: String, colour: Color = Theme.muted, last: Bool = false) -> some View {
         HStack {
             Text(title).foregroundStyle(Theme.text)
             Spacer()
-            Text(value).foregroundStyle(Theme.muted).lineLimit(1)
+            Text(value).foregroundStyle(colour).lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.75)
         }
         .font(.system(size: 15))
         .padding(.horizontal, 14).padding(.vertical, 13)

@@ -140,18 +140,31 @@ enum Loader {
 
 struct Provider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> AlertEntry {
-        AlertEntry(date: Date(), shot: .sample)
+        WidgetLog.note("outline")
+        return AlertEntry(date: Date(), shot: .sample)
     }
 
     func snapshot(for configuration: ChooseCamera, in context: Context) async -> AlertEntry {
-        if context.isPreview { return AlertEntry(date: Date(), shot: .sample) }
-        return AlertEntry(date: Date(), shot: await Loader.load(configuration))
+        if context.isPreview {
+            WidgetLog.note("preview")
+            return AlertEntry(date: Date(), shot: .sample)
+        }
+        return AlertEntry(date: Date(), shot: await Self.loadAndLog(configuration))
+    }
+
+    /// Loads, and keeps a note of what happened for the test widget (2.53).
+    private static func loadAndLog(_ configuration: ChooseCamera) async -> Shot {
+        WidgetLog.note("content")
+        let shot = await Loader.load(configuration)
+        WidgetLog.note("result", shot.summary)
+        WidgetCenter.shared.reloadTimelines(ofKind: "WidgetTest")
+        return shot
     }
 
     /// One look at Frigate, then the "2 min ago" text moves on every five minutes for an hour.
     /// The app also asks for a fresh look whenever it hears about a new alert.
     func timeline(for configuration: ChooseCamera, in context: Context) async -> Timeline<AlertEntry> {
-        let shot = await Loader.load(configuration)
+        let shot = await Self.loadAndLog(configuration)
         let now = Date()
         let entries = (0..<12).map { AlertEntry(date: now.addingTimeInterval(Double($0) * 300), shot: shot) }
         let next = shot.kind == .problem ? now.addingTimeInterval(600) : now.addingTimeInterval(3600)
@@ -263,5 +276,6 @@ struct LatestAlertWidget: Widget {
 struct FriXplorerWidgets: WidgetBundle {
     var body: some Widget {
         LatestAlertWidget()
+        TestWidget()
     }
 }
