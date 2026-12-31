@@ -1,5 +1,11 @@
 name: Build IPA
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+# Write access only so the finished app can be saved to the builds branch.
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-15-intel
@@ -40,3 +46,16 @@ jobs:
         with:
           name: FriXplorer-ipa
           path: FriXplorer.ipa
+      # The latest app also goes to the builds branch (one file, replaced every time), so it can be
+      # fetched with git where GitHub's download storage can't be reached.
+      - name: Save the app to the builds branch
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" Info.plist)
+          mkdir saved && cp FriXplorer.ipa "saved/FriXplorer-$VERSION.ipa" && cd saved
+          printf 'FriXplorer %s (%s), built from %s\n' "$VERSION" "$BUILD" "$GITHUB_SHA" > README.md
+          git init -q -b builds
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "FriXplorer $VERSION ($BUILD)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" builds
