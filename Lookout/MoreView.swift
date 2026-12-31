@@ -11,6 +11,9 @@ struct MoreView: View {
     @State private var changingPassword = false
     @State private var openConfig = false
     @AppStorage("themeColour") private var themeColour = "purple"
+    /// How many seconds before an alert its recording starts playing (was in Settings).
+    @AppStorage("preroll") private var preroll = 2.0
+    @State private var stats: ServerStats?
 
     var body: some View {
         NavigationStack {
@@ -23,6 +26,29 @@ struct MoreView: View {
                         Text(client.signedInUser).foregroundStyle(Theme.muted)
                     }
                     .font(.system(size: 12))
+                    // Server options first: the servers, how Frigate is doing, and its settings file (2.58).
+                    MenuSection(title: "Server") {
+                        link("server.rack", "Manage servers", "\(client.serverName) · \(client.isAdmin ? "Admin" : "Viewer")") { ConnectionView() }
+                        NavigationLink { SystemView() } label: {
+                            MenuRow(symbol: "gauge.medium", title: "Status", detail: statusText, badge: stats == nil ? "" : "Running")
+                        }
+                        .buttonStyle(.plain)
+                        if client.isAdmin {
+                            // A warning first: a bad edit can stop Frigate.
+                            button("doc.badge.gearshape", "Configuration", "Edit Frigate's settings file") {
+                                confirm = Confirmation(title: "Edit Frigate's settings file?",
+                                                       message: "Changes go straight to Frigate. A mistake can stop cameras recording or stop Frigate from starting. Save a copy first if you're not sure.",
+                                                       button: "Open") { openConfig = true }
+                            }
+                            NavigationLink { StorageView() } label: {
+                                MenuRow(symbol: "internaldrive", title: "Storage", detail: storageText, fraction: storageFraction)
+                            }
+                            .buttonStyle(.plain)
+                            link("doc.plaintext", "Logs", "Frigate, go2rtc and web server") { LogsView() }
+                            link("person.2", "Users", "Accounts and roles") { UsersView() }
+                            link("arrow.counterclockwise", "Debug replay", "Play a recording through detection") { ReplayView() }
+                        }
+                    }
                     MenuSection(title: "Home") {
                         button("magnifyingglass", "Objects", "Everything the cameras saw, and search") { router.showObjects = true }
                         link("square.grid.2x2", "Overview", "Server and cameras at a glance") { OverviewView() }
@@ -35,21 +61,6 @@ struct MoreView: View {
                         link("person.crop.square", "Faces", "Recognized faces and who they are") { FacesView() }
                         link("square.on.circle", "Classification", "Models that tell things apart") { ModelsView() }
                         link("bubble.left.and.bubble.right", "Chat", "Ask about your cameras") { ChatView() }
-                    }
-                    MenuSection(title: "Server") {
-                        link("gauge.medium", "System", "Processor, detectors, cameras") { SystemView() }
-                        if client.isAdmin {
-                            link("internaldrive", "Storage", "Disk use and clean-up") { StorageView() }
-                            link("doc.plaintext", "Logs", "Frigate, go2rtc and web server") { LogsView() }
-                            link("arrow.counterclockwise", "Debug replay", "Play a recording through detection") { ReplayView() }
-                            link("person.2", "Users", "Accounts and roles") { UsersView() }
-                            // A warning first: a bad edit can stop Frigate.
-                            button("doc.badge.gearshape", "Configuration", "Edit Frigate's settings file") {
-                                confirm = Confirmation(title: "Edit Frigate's settings file?",
-                                                       message: "Changes go straight to Frigate. A mistake can stop cameras recording or stop Frigate from starting. Save a copy first if you're not sure.",
-                                                       button: "Open") { openConfig = true }
-                            }
-                        }
                     }
                     MenuSection(title: "Account") {
                         if !client.username.isEmpty {
@@ -75,7 +86,11 @@ struct MoreView: View {
                     MenuSection(title: "App") {
                         setting("circle.lefthalf.filled", "Appearance", "Dark, light or the same as the iPhone") { AppearancePicker() }
                         setting("drop", "Colour", ThemeColour(rawValue: themeColour)?.title ?? "Purple") { ColourPicker() }
-                        link("gearshape", "Settings", "Server address, sign in, playback") { SettingsView() }
+                        setting("play.circle", "Playback", "Reviews start early") {
+                            Picker("Seconds", selection: $preroll) {
+                                ForEach([0.0, 2.0, 5.0, 10.0], id: \.self) { Text("\(Int($0)) s").tag($0) }
+                            }
+                        }
                     }
                     MenuSection(title: "About") {
                         link("info.circle", "About FriXplorer", "Version \(AboutView.version)") { AboutView() }
@@ -93,7 +108,32 @@ struct MoreView: View {
             .sheet(isPresented: $changingPassword) { PasswordSheet(user: client.username, own: true) }
             .confirmation($confirm)
             .notice($notice)
+            .task(id: client.activeID) { stats = try? await client.stats() }
         }
+    }
+
+    /// "Frigate 0.18.4 · up 5 days, 22 hours".
+    private var statusText: String {
+        guard let service = stats?.service else { return "How Frigate is doing" }
+        let version = service.version?.components(separatedBy: "-").first ?? ""
+        let name = version.isEmpty ? "Frigate" : "Frigate \(version)"
+        guard let seconds = service.uptime else { return name }
+        let hours = Int(seconds / 3600)
+        return "\(name) · up \(hours / 24) day\(hours / 24 == 1 ? "" : "s"), \(hours % 24) hour\(hours % 24 == 1 ? "" : "s")"
+    }
+
+    private var recordingsDisk: ServerStats.Service.Disk? { stats?.service?.storage?["/media/frigate/recordings"] }
+
+    /// "571.01 GB of 1.58 TB"; the bars for each camera are on the Storage page.
+    private var storageText: String {
+        guard let used = recordingsDisk?.used, let total = recordingsDisk?.total, total > 0 else { return "Disk use and clean-up" }
+        let size = { (megabytes: Double) in ByteCountFormatter.string(fromByteCount: Int64(megabytes * 1_048_576), countStyle: .binary) }
+        return "\(size(used)) of \(size(total))"
+    }
+
+    private var storageFraction: Double? {
+        guard let used = recordingsDisk?.used, let total = recordingsDisk?.total, total > 0 else { return nil }
+        return used / total
     }
 
     private func link<Destination: View>(_ symbol: String, _ title: String, _ detail: String,

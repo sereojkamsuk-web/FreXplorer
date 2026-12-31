@@ -72,6 +72,11 @@ struct MenuRow: View {
     let title: String
     var detail: String = ""
     var tint: Color = Theme.accent
+    /// A short state on the right, with a dot, such as "Running".
+    var badge: String = ""
+    var badgeColour: Color = Theme.online
+    /// A thin bar under the detail, such as how full the recordings disk is (0…1).
+    var fraction: Double? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -82,8 +87,22 @@ struct MenuRow: View {
                 if !detail.isEmpty {
                     Text(detail).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(2)
                 }
+                if let fraction {
+                    Capsule().fill(Theme.key)
+                        .frame(width: 150, height: 5)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.accent).frame(width: 150 * min(max(fraction, 0), 1), height: 5)
+                        }
+                        .padding(.top, 4)
+                }
             }
             Spacer(minLength: 4)
+            if !badge.isEmpty {
+                HStack(spacing: 5) {
+                    Circle().fill(badgeColour).frame(width: 7, height: 7)
+                    Text(badge).font(.system(size: 13, weight: .semibold)).foregroundStyle(badgeColour)
+                }
+            }
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
         }
         .padding(.horizontal, 14)
