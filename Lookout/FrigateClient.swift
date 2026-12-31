@@ -254,6 +254,10 @@ final class FrigateClient: ObservableObject {
                 isConnected = true
                 // Signed in now, so the live updates can connect (also after a server switch).
                 socket.start(self)
+                // The Home Screen and CarPlay widget signs in the same way.
+                WidgetShare.save(home: homeURL, away: awayURL, user: username, password: password,
+                                 cameras: cameras, titles: Dictionary(uniqueKeysWithValues: cameras.map { ($0, title($0)) }),
+                                 server: servers.first { $0.id == activeID }?.title ?? "")
                 return
             } catch {
                 // Frigate's own certificate (port 8971): ask once, then try again.

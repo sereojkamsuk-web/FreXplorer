@@ -20,10 +20,21 @@ jobs:
           test -f "$APP/Assets.car"
           ls "$APP"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP/Info.plist"
+      - name: Check the widget is inside the app
+        run: |
+          APP=build/Release-iphoneos/Lookout.app
+          ls "$APP/PlugIns"
+          test -d "$APP/PlugIns/LookoutWidget.appex"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension" "$APP/PlugIns/LookoutWidget.appex/Info.plist"
       - name: Package
         run: |
           mkdir Payload
           cp -R build/Release-iphoneos/Lookout.app Payload/
+          # Sign without a certificate, only so the app and widget carry their shared app group.
+          # Sideloadly signs it properly with your Apple ID when installing.
+          codesign --force --sign - --timestamp=none --entitlements LookoutWidget.entitlements Payload/Lookout.app/PlugIns/LookoutWidget.appex
+          codesign --force --sign - --timestamp=none --entitlements Lookout.entitlements Payload/Lookout.app
+          codesign -d --entitlements - Payload/Lookout.app/PlugIns/LookoutWidget.appex
           zip -qry FriXplorer.ipa Payload
       - uses: actions/upload-artifact@v4
         with:

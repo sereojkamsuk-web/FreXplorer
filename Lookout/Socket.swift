@@ -111,6 +111,7 @@ final class FrigateSocket: ObservableObject {
             stats = inner
         case "reviews":
             reviewTick += 1
+            WidgetShare.alertsChanged()
         case "job_state":
             jobs = inner
         default:
