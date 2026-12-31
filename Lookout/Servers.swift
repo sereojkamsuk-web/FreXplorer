@@ -137,7 +137,7 @@ struct ConnectionView: View {
                     Text("Servers")
                 } footer: {
                     Text("A green dot means the server answers, red means this iPhone can't reach it. "
-                         + "With two or more servers, the switch button on the right of the Cameras title moves between them.")
+                         + "With two or more servers, swipe left or right on the cameras to move between them.")
                 }
                 Section {
                     NavigationLink { ServerForm(entry: nil) } label: { Label("Add server", systemImage: "plus") }

@@ -4,7 +4,8 @@ struct CamerasView: View {
     @EnvironmentObject var client: FrigateClient
     @EnvironmentObject var socket: FrigateSocket
     @EnvironmentObject var router: Router
-    @State private var addingServer = false
+    /// How far the cameras follow a sideways swipe, while it lasts.
+    @State private var swipe: CGFloat = 0
     @State private var items: [ReviewItem] = []
     @State private var ordering = false
     @AppStorage("singleColumn") private var singleColumn = false
@@ -30,8 +31,13 @@ struct CamerasView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if client.servers.count > 1 { serverDots }
                     if !client.groups.isEmpty { groupPicker }
+                    // Swipe left or right on the cameras for the next or previous server (2.57).
                     tiles
+                        .offset(x: swipe)
+                        .overlay(alignment: swipe < 0 ? .trailing : .leading) { edgeName }
+                        .simultaneousGesture(serverSwipe)
                     recent
                 }
                 .padding(.horizontal, 16)
@@ -44,14 +50,7 @@ struct CamerasView: View {
             // Every button sits in the one group on the right: iOS 26 hid a separate button on the left.
             .navigationTitle(client.serverName)
             .toolbarTitleDisplayMode(.inlineLarge)
-            .sheet(isPresented: $addingServer) {
-                NavigationStack {
-                    ServerForm(entry: nil)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { addingServer = false } }
-                        }
-                }
-            }
+            .sensoryFeedback(.selection, trigger: client.activeID)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { gridVideo.toggle() } label: {
@@ -77,13 +76,6 @@ struct CamerasView: View {
                         Image(systemName: singleColumn ? "square.grid.2x2" : "rectangle.grid.1x2")
                     }
                     .accessibilityLabel("View")
-                    // Switches to the next server, or with only one, adds another.
-                    Button {
-                        if client.servers.count > 1 { Task { await client.switchToNext() } } else { addingServer = true }
-                    } label: {
-                        Image(systemName: "arrow.left.arrow.right")
-                    }
-                    .accessibilityLabel(client.servers.count > 1 ? "Switch server" : "Add a server")
                 }
             }
             .sheet(isPresented: $ordering) { OrderSheet() }
@@ -95,6 +87,82 @@ struct CamerasView: View {
                     if let result = try? await client.reviews(after: now - 86400, before: now) { items = result }
                     try? await Task.sleep(for: .seconds(socket.linked ? 60 : 10))
                 }
+            }
+        }
+    }
+
+    // MARK: Swiping between servers
+
+    private var serverIndex: Int { client.servers.firstIndex { $0.id == client.activeID } ?? 0 }
+
+    /// The server a swipe goes to: the next one for a swipe left, the one before for a swipe right.
+    private func neighbour(forward: Bool) -> ServerEntry? {
+        let count = client.servers.count
+        guard count > 1 else { return nil }
+        return client.servers[(serverIndex + (forward ? 1 : count - 1)) % count]
+    }
+
+    private var serverSwipe: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onChanged { value in
+                let move = value.translation
+                guard client.servers.count > 1, abs(move.width) > abs(move.height) * 1.4 else { return }
+                swipe = move.width * 0.35
+            }
+            .onEnded { value in
+                let move = value.translation
+                let sideways = abs(move.width) > abs(move.height) * 1.4
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { swipe = 0 }
+                guard client.servers.count > 1, sideways, abs(move.width) > 90 else { return }
+                let forward = move.width < 0
+                Task {
+                    if forward { await client.switchToNext() } else { await client.switchToPrevious() }
+                }
+            }
+    }
+
+    /// While swiping: the name of the server you'd go to, at the edge it comes from.
+    @ViewBuilder private var edgeName: some View {
+        if abs(swipe) > 8, let next = neighbour(forward: swipe < 0) {
+            HStack(spacing: 6) {
+                if swipe > 0 { Image(systemName: "chevron.left").foregroundStyle(Theme.accent) }
+                Text(next.title).lineLimit(1)
+                if swipe < 0 { Image(systemName: "chevron.right").foregroundStyle(Theme.accent) }
+            }
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
+            .opacity(min(1, abs(swipe) / 30))
+            .offset(x: swipe < 0 ? 6 : -6)
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Dots under the server's name: which of the servers this is.
+    private var serverDots: some View {
+        let index = serverIndex
+        return HStack(spacing: 6) {
+            ForEach(client.servers.indices, id: \.self) { i in
+                Capsule()
+                    .fill(i == index ? Theme.accent : Theme.muted.opacity(0.5))
+                    .frame(width: i == index ? 16 : 6, height: 6)
+            }
+            Text("\(index + 1) of \(client.servers.count) · swipe for \(neighbour(forward: true)?.title ?? "")")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1)
+                .padding(.leading, 4)
+        }
+        .padding(.top, -6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Server \(index + 1) of \(client.servers.count), \(client.serverName)")
+        .accessibilityHint("Swipe up or down to change server")
+        .accessibilityAdjustableAction { direction in
+            Task {
+                if direction == .increment { await client.switchToNext() } else { await client.switchToPrevious() }
             }
         }
     }

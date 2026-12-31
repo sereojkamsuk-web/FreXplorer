@@ -170,11 +170,18 @@ final class FrigateClient: ObservableObject {
         await connect()
     }
 
-    /// The round button on Cameras: the next server in the list.
+    /// A swipe left on Cameras: the next server in the list.
     func switchToNext() async {
         guard servers.count > 1 else { return }
         let i = servers.firstIndex { $0.id == activeID } ?? -1
         await use(servers[(i + 1) % servers.count])
+    }
+
+    /// A swipe right on Cameras: the server before this one.
+    func switchToPrevious() async {
+        guard servers.count > 1 else { return }
+        let i = servers.firstIndex { $0.id == activeID } ?? 0
+        await use(servers[(i + servers.count - 1) % servers.count])
     }
 
     func removeServer(_ entry: ServerEntry) async {
