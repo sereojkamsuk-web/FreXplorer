@@ -46,6 +46,8 @@ struct ServerStats: Decodable {
         let storage: [String: Disk]?
     }
     let service: Service?
+    /// Detections a second, all cameras together.
+    let detection_fps: Double?
 }
 
 struct CameraStorage: Decodable { let usage: Double? }

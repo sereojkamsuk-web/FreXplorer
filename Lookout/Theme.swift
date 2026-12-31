@@ -65,6 +65,8 @@ enum Theme {
     static var alert: Color { dynamic(dark: 0xFB923C, light: 0xC2410C) }
     static var detection: Color { dynamic(dark: 0x3B82F6, light: 0x2563EB) }
     static var danger: Color { dynamic(dark: 0xF87171, light: 0xDC2626) }
+    /// Log warnings.
+    static var warning: Color { dynamic(dark: 0xFACC15, light: 0xA16207) }
     static var live: Color { dynamic(dark: 0x86EFAC, light: 0x16A34A) }
     /// Text and icons on an accent fill.
     static var onAccent: Color {

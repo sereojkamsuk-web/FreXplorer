@@ -72,7 +72,7 @@ struct SystemView: View {
     private var gpus: [String] { now["gpu_usages"].object.keys.sorted() }
 
     var body: some View {
-        Page(title: "System") {
+        Page(title: client.serverName) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 StatTile(name: "Frigate", value: (now["service"]["version"].string ?? "–").components(separatedBy: "-").first ?? "–",
                          note: versionNote)
@@ -80,6 +80,8 @@ struct SystemView: View {
                 StatTile(name: "Video in", value: now["camera_fps"].double.map { "\(Int($0.rounded())) fps" } ?? "–", note: "from all cameras")
                 StatTile(name: "Skipped", value: now["skipped_fps"].double.map { String(format: "%.1f fps", $0) } ?? "–", note: "Should stay near zero")
             }
+            // Frigate's latest log lines, with Open live logs (2.59).
+            if client.isAdmin { LogPreview() }
             if client.isAdmin {
                 Card(title: "Processor") { StatChart(points: series(["Processor"]) { p, _ in statNumber(p["cpu_usages"]["frigate.full_system"]["cpu"]) }, unit: "%", limit: 100) }
                 Card(title: "Memory") { StatChart(points: series(["Memory"]) { p, _ in statNumber(p["cpu_usages"]["frigate.full_system"]["mem"]) }, unit: "%", limit: 100) }
@@ -276,101 +278,6 @@ struct StorageView: View {
         if let e = sync["error_message"].string, !e.isEmpty { return e }
         let t = sync["results"]["totals"]
         return "\(t["files_checked"].int ?? 0) files checked, \(t["orphans_found"].int ?? 0) lost files found, \(t["orphans_deleted"].int ?? 0) deleted"
-    }
-}
-
-// MARK: Logs
-
-struct LogsView: View {
-    @EnvironmentObject var client: FrigateClient
-    @State private var service = "frigate"
-    @State private var lines: [String] = []
-    @State private var word = ""
-    @State private var share: ShareFile?
-    @State private var notice: String?
-    @State private var follow = true
-
-    private var shown: [String] {
-        let w = word.trimmingCharacters(in: .whitespaces).lowercased()
-        return w.isEmpty ? lines : lines.filter { $0.lowercased().contains(w) }
-    }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Picker("Service", selection: $service) {
-                Text("Frigate").tag("frigate")
-                Text("go2rtc").tag("go2rtc")
-                Text("Web server").tag("nginx")
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-                TextField("Filter", text: $word).textInputAutocapitalization(.never).autocorrectionDisabled()
-            }
-            .padding(.horizontal, 12).frame(height: 38)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-            .padding(.horizontal, 16)
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(shown.enumerated()), id: \.offset) { pair in
-                            Text(pair.element)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(color(pair.element))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        Color.clear.frame(height: 1).id("end")
-                    }
-                    .padding(10)
-                }
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
-                .padding(.horizontal, 16).padding(.bottom, 8)
-                .onChange(of: lines) { if follow { reader.scrollTo("end", anchor: .bottom) } }
-            }
-        }
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle("Logs")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { follow.toggle() } label: { Image(systemName: follow ? "pause.circle" : "play.circle") }
-                    .accessibilityLabel(follow ? "Stop following" : "Follow new lines")
-                Button {
-                    UIPasteboard.general.string = shown.joined(separator: "\n")
-                    notice = "Copied \(shown.count) lines"
-                } label: { Image(systemName: "doc.on.doc") }
-                .accessibilityLabel("Copy")
-                Button { saveFile() } label: { Image(systemName: "square.and.arrow.up") }
-                    .accessibilityLabel("Share")
-            }
-        }
-        .sheet(item: $share) { ShareSheet(url: $0.url) }
-        .notice($notice)
-        .task(id: service) {
-            lines = []
-            while !Task.isCancelled {
-                if follow, let reply = try? await client.json("api/logs/\(service)", ["start": "-1000"]) {
-                    lines = reply["lines"].strings
-                }
-                try? await Task.sleep(for: .seconds(5))
-            }
-        }
-    }
-
-    private func color(_ line: String) -> Color {
-        if line.contains("ERROR") || line.contains("CRITICAL") || line.contains(" ERR ") { return Theme.danger }
-        if line.contains("WARNING") || line.contains(" WRN ") { return Theme.alert }
-        return Theme.text
-    }
-
-    private func saveFile() {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(service).log")
-        do {
-            try (shown.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
-            share = ShareFile(url: file)
-        } catch { notice = error.localizedDescription }
     }
 }
 
