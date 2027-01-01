@@ -344,16 +344,25 @@ struct SystemView: View {
             Card(title: "Cameras") {
                 ForEach(client.cameras, id: \.self) { cam in
                     let s = now["cameras"][cam]
+                    let health = cameraHealth(cam, s)
                     NavigationLink { StreamsView(camera: cam) } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack {
+                            // A green, orange or red dot from how the camera is doing (2.63).
+                            HStack(spacing: 9) {
+                                Circle().fill(health.colour).frame(width: 10, height: 10)
+                                    .background(Circle().fill(health.colour.opacity(health.ring ? 0.25 : 0)).frame(width: 16, height: 16))
+                                    .accessibilityHidden(true)
                                 Text(client.title(cam)).font(.system(size: 14, weight: .semibold))
                                 Spacer()
-                                Text((s["connection_quality"].string ?? "").pretty).font(.system(size: 12)).foregroundStyle(Theme.muted)
+                                Text(health.word).font(.system(size: 12, weight: health.ring ? .semibold : .regular))
+                                    .foregroundStyle(health.ring ? health.colour : Theme.muted)
                                 Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Theme.muted)
                             }
-                            Text(cameraLine(s)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                            Text(health.noVideo ? "Not sending video · check the camera and its connection" : cameraLine(s))
+                                .font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                                .padding(.leading, 19)
                         }
+                        .accessibilityElement(children: .combine)
                         .foregroundStyle(Theme.text)
                         .contentShape(Rectangle())
                     }
@@ -439,6 +448,21 @@ struct SystemView: View {
             }
         }
         return list
+    }
+
+    /// Green for a good connection with no skipped frames, orange for Fair or skipping, red for Poor or no video,
+    /// grey when the camera is turned off or has no numbers yet.
+    private func cameraHealth(_ cam: String, _ s: JSON) -> (colour: Color, word: String, ring: Bool, noVideo: Bool) {
+        let on = socket.states["\(cam)/enabled"] ?? (client.config["cameras"][cam]["enabled"].bool ?? true)
+        if !on { return (Theme.muted, "Off", false, false) }
+        guard !s.isNull else { return (Theme.muted, "–", false, false) }
+        let quality = (s["connection_quality"].string ?? "").lowercased()
+        let word = quality.pretty
+        if (s["camera_fps"].double ?? 0) < 0.1 { return (Theme.restart, "No video", true, true) }
+        if quality == "poor" || quality == "unusable" || quality == "bad" { return (Theme.restart, word, true, false) }
+        if quality == "fair" { return (Theme.alert, word, true, false) }
+        if (s["skipped_fps"].double ?? 0) > 0.5 { return (Theme.alert, "Skipping", true, false) }
+        return (Theme.online, word.isEmpty ? "OK" : word, false, false)
     }
 
     private func cameraLine(_ s: JSON) -> String {

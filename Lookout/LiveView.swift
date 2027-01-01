@@ -59,7 +59,9 @@ struct LiveView: View {
         VStack(spacing: 18) {
             // Rounded like the tiles, 8 points in, as tall as the camera's picture (at most 300).
             // The rounded box is the picture itself: a tall doorbell is narrower and centred, with no black bands.
+            // Pinch to zoom, drag to look around, double-tap for 2× or back (2.63).
             LiveVideo(live: live, camera: camera, paused: paused)
+                .modifier(PinchZoom(resetKey: streamIndex, mapCamera: camera))
                 .frame(width: videoWidth, height: videoHeight)
                 .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -98,7 +100,7 @@ struct LiveView: View {
             Text(detailText)
         }
         .fullScreenCover(isPresented: $stills) {
-            FullScreenVideo { Snapshot(camera: camera, interval: 0.5) }
+            FullScreenVideo { Snapshot(camera: camera, interval: 0.5).modifier(PinchZoom()) }
         }
     }
 
