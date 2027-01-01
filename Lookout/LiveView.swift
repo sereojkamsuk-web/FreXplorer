@@ -1,10 +1,23 @@
 import SwiftUI
 
+/// What the live screen does when it is shown as a pop-up over Home (2.65).
+struct LiveCardHooks {
+    let close: () -> Void
+    /// Opens the full camera page.
+    let openPage: () -> Void
+    let openSettings: () -> Void
+    /// The camera's Recent alerts, under the buttons.
+    let footer: AnyView
+}
+
 struct LiveView: View {
     @EnvironmentObject var client: FrigateClient
     @EnvironmentObject var router: Router
     @Environment(\.dismiss) private var dismiss
     let camera: String
+    /// Set when the camera is shown as a pop-up over Home instead of its own page.
+    var card: LiveCardHooks? = nil
+    @State private var drag: CGSize = .zero
     @StateObject private var live = WebLive()
     @State private var screenWidth: CGFloat = 393
     @State private var streamIndex = 0
@@ -47,15 +60,135 @@ struct LiveView: View {
         return CGFloat(w / max(h, 1))
     }
 
-    private var videoWidth: CGFloat { min(screenWidth - 16, (videoHeight * videoAspect).rounded()) }
+    /// The room for the picture: the screen less 8 points each side, or the pop-up's inside.
+    private var roomWidth: CGFloat { card == nil ? screenWidth - 16 : screenWidth - 44 }
+
+    private var videoWidth: CGFloat { min(roomWidth, (videoHeight * videoAspect).rounded()) }
 
     private var videoHeight: CGFloat {
         let w = client.config["cameras"][camera]["detect"]["width"].double ?? 16
         let h = client.config["cameras"][camera]["detect"]["height"].double ?? 9
-        return min(300, ((screenWidth - 16) * CGFloat(h / max(w, 1))).rounded())
+        return min(300, (roomWidth * CGFloat(h / max(w, 1))).rounded())
     }
 
     var body: some View {
+        screen
+            .background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { screenWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { screenWidth = geo.size.width }
+            })
+            .sheet(item: $share) { ShareSheet(url: $0.url) }
+            .notice($notice)
+            .onAppear { restart() }
+            .onDisappear { if !stills { live.stop() } }
+            .onChange(of: streamIndex) { restart() }
+            .onChange(of: live.soundUnavailable) { if live.soundUnavailable { muted = true } }
+            .sheet(isPresented: $moving) { PTZPad(camera: camera).presentationDetents([.medium]) }
+            .alert("Could not do that", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(problem ?? "") }
+            .alert("Stream details", isPresented: $details) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(detailText)
+            }
+            .fullScreenCover(isPresented: $stills) {
+                FullScreenVideo { Snapshot(camera: camera, interval: 0.5).modifier(PinchZoom()) }
+            }
+    }
+
+    @ViewBuilder private var screen: some View {
+        if let card { cardScreen(card) } else { page }
+    }
+
+    // MARK: Pop-up over Home (2.65)
+
+    private func cardScreen(_ hooks: LiveCardHooks) -> some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.62)
+                .ignoresSafeArea()
+                .onTapGesture { hooks.close() }
+                .accessibilityLabel("Close")
+                .accessibilityAddTraits(.isButton)
+            VStack(alignment: .leading, spacing: 0) {
+                cardVideo(hooks)
+                actions.padding(.top, 10).frame(maxWidth: .infinity)
+                if live.phase == .failed {
+                    Text("Live video did not start, so still pictures are shown. Tap \(stream.label) and choose Reconnect to try again.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 4).padding(.top, 8)
+                }
+                hooks.footer
+                Text("Swipe down or tap outside to close")
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity).padding(.top, 10)
+            }
+            .padding(10)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.line, lineWidth: 1))
+            .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .padding(.horizontal, 12)
+            .padding(.top, 70)
+            .offset(y: max(0, drag.height))
+            .gesture(DragGesture(minimumDistance: 18)
+                .onChanged { drag = $0.translation }
+                .onEnded { value in
+                    let t = value.translation
+                    if t.height > 110, abs(t.height) > abs(t.width) { hooks.close() }
+                    withAnimation(.spring(duration: 0.25)) { drag = .zero }
+                })
+        }
+        .accessibilityAction(.escape) { hooks.close() }
+    }
+
+    private func cardVideo(_ hooks: LiveCardHooks) -> some View {
+        ZStack {
+            Color.black
+            LiveVideo(live: live, camera: camera, paused: paused)
+                .modifier(PinchZoom(resetKey: streamIndex, mapCamera: camera))
+                .frame(width: videoWidth, height: videoHeight)
+            VStack {
+                HStack(alignment: .top) {
+                    HStack(spacing: 6) {
+                        Circle().fill(recording != nil ? Theme.danger : playing && !paused ? Theme.live : Theme.muted).frame(width: 7, height: 7)
+                        Text("\(client.title(camera)) · \(recording != nil ? "recording" : paused ? "paused" : playing ? "live" : "connecting")")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.black.opacity(0.72), in: Capsule())
+                    Spacer()
+                    Button { hooks.close() } label: {
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(.black.opacity(0.55), in: Circle())
+                            .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                    }
+                    .accessibilityLabel("Close")
+                }
+                Spacer()
+                HStack {
+                    Spacer()
+                    streamMenu {
+                        Text(badge).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 12).frame(height: 30)
+                            .background(.black.opacity(0.72), in: Capsule())
+                    }
+                    .accessibilityLabel("Stream")
+                }
+            }
+            .padding(10)
+        }
+        .frame(height: videoHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: Page
+
+    private var page: some View {
         VStack(spacing: 18) {
             // Rounded like the tiles, 8 points in, as tall as the camera's picture (at most 300).
             // The rounded box is the picture itself: a tall doorbell is narrower and centred, with no black bands.
@@ -75,33 +208,10 @@ struct LiveView: View {
             Spacer()
         }
         .background(Theme.background.ignoresSafeArea())
-        .background(GeometryReader { geo in
-            Color.clear
-                .onAppear { screenWidth = geo.size.width }
-                .onChange(of: geo.size.width) { screenWidth = geo.size.width }
-        })
         // The system bar keeps these buttons tappable on iOS 26.
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { topBar }
-        .sheet(item: $share) { ShareSheet(url: $0.url) }
         .navigationDestination(isPresented: $settingUp) { CameraSetupView(camera: camera) }
-        .notice($notice)
-        .onAppear { restart() }
-        .onDisappear { if !stills { live.stop() } }
-        .onChange(of: streamIndex) { restart() }
-        .onChange(of: live.soundUnavailable) { if live.soundUnavailable { muted = true } }
-        .sheet(isPresented: $moving) { PTZPad(camera: camera).presentationDetents([.medium]) }
-        .alert("Could not do that", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(problem ?? "") }
-        .alert("Stream details", isPresented: $details) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(detailText)
-        }
-        .fullScreenCover(isPresented: $stills) {
-            FullScreenVideo { Snapshot(camera: camera, interval: 0.5).modifier(PinchZoom()) }
-        }
     }
 
     private var detailText: String {
@@ -203,8 +313,8 @@ struct LiveView: View {
             }
             .disabled(!playing || live.soundUnavailable)
             .opacity(!playing || live.soundUnavailable ? 0.45 : 1)
-            barIcon("clock.arrow.circlepath", "History") { router.history(camera: camera) }
-            barIcon("bell", "Alerts") { router.review(camera: camera) }
+            barIcon("clock.arrow.circlepath", "History") { card?.close(); router.history(camera: camera) }
+            barIcon("bell", "Alerts") { card?.close(); router.review(camera: camera) }
             Menu {
                 if recording == nil {
                     Button("Record now", systemImage: "record.circle") { Task { await startRecording() } }
@@ -213,12 +323,14 @@ struct LiveView: View {
                 }
                 if canMove { Button("Move camera", systemImage: "move.3d") { moving = true } }
                 Button("Save picture", systemImage: "camera") { Task { await savePicture() } }
-                Button("Objects seen here", systemImage: "magnifyingglass") { router.objects(camera: camera) }
+                Button("Objects seen here", systemImage: "magnifyingglass") { card?.close(); router.objects(camera: camera) }
                 if camera != "birdseye" {
                     if client.isAdmin {
                         Button(cameraOn ? "Turn camera off" : "Turn camera on", systemImage: "power") { setCameraOn(!cameraOn) }
                     }
-                    Button("Camera settings", systemImage: "slider.horizontal.3") { settingUp = true }
+                    Button("Camera settings", systemImage: "slider.horizontal.3") {
+                        if let card { card.openSettings() } else { settingUp = true }
+                    }
                 }
             } label: { barSymbol("slider.horizontal.3") }
             .accessibilityLabel("Camera actions")
@@ -228,8 +340,12 @@ struct LiveView: View {
                     .disabled(!playing)
             } label: { barSymbol("info.circle") }
             .accessibilityLabel("Stream details")
-            barIcon("arrow.up.left.and.arrow.down.right", "Full screen") {
-                if playing { live.fullScreen() } else { stills = true }
+            if let card {
+                barIcon("arrow.up.left.and.arrow.down.right", "Open the camera page") { card.openPage() }
+            } else {
+                barIcon("arrow.up.left.and.arrow.down.right", "Full screen") {
+                    if playing { live.fullScreen() } else { stills = true }
+                }
             }
         }
         .padding(.horizontal, 8)

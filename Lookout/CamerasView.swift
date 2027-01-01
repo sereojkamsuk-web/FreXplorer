@@ -17,6 +17,10 @@ struct CamerasView: View {
     @State private var popup: ReviewItem?
     /// The alerts the pop-up's arrows step through: the Recent alerts row as it was when it opened.
     @State private var popupList: [ReviewItem] = []
+    /// A camera open in a pop-up over Home (2.65).
+    @State private var cameraPopup: String?
+    /// A camera's settings, opened from its pop-up.
+    @State private var setupCamera: String?
 
     private let gap: CGFloat = 10       // between the two columns
     private let rowGap: CGFloat = 14    // between tiles in a column
@@ -85,12 +89,23 @@ struct CamerasView: View {
             .sheet(isPresented: $ordering) { OrderSheet() }
             // Opened from an alert's "Watch live".
             .navigationDestination(item: $router.liveCamera) { LiveView(camera: $0) }
+            .navigationDestination(item: $setupCamera) { CameraSetupView(camera: $0) }
             .task(id: socket.reviewTick) {
                 while !Task.isCancelled {
                     let now = Date().timeIntervalSince1970
                     if let result = try? await client.reviews(after: now - 86400, before: now) { items = result }
                     try? await Task.sleep(for: .seconds(socket.linked ? 60 : 10))
                 }
+            }
+        }
+        .overlay {
+            if let id = cameraPopup {
+                CameraPopup(camera: id,
+                            close: { withAnimation(.easeOut(duration: 0.2)) { cameraPopup = nil } },
+                            openPage: { cameraPopup = nil; router.liveCamera = id },
+                            openSettings: { cameraPopup = nil; setupCamera = id })
+                    .id(id)
+                    .transition(.opacity)
             }
         }
         .overlay {
@@ -235,7 +250,8 @@ struct CamerasView: View {
 
     private func cell(_ camera: String, height: CGFloat?) -> some View {
         let state = status(camera)
-        return NavigationLink { LiveView(camera: camera) } label: {
+        // A camera opens in a pop-up over Home (2.65); its pop-up can open the full page.
+        return Button { withAnimation(.easeOut(duration: 0.2)) { cameraPopup = camera } } label: {
             VStack(alignment: .leading, spacing: 4) {
                 sized(tilePicture(camera), height: height, ratio: singleColumn ? aspect(camera) : 16 / 10)
                     .clipShape(RoundedRectangle(cornerRadius: 10))

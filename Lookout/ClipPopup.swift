@@ -13,6 +13,10 @@ struct ClipPopup: View {
     /// -1 for the newer alert, +1 for the older one.
     let move: (Int) -> Void
     let openInHistory: () -> Void
+    /// In a camera's pop-up: goes back to the live picture (2.65).
+    var backToLive: (() -> Void)? = nil
+    /// In a camera's pop-up: its Recent alerts, under the buttons.
+    var footer: AnyView? = nil
 
     @State private var player = AVPlayer()
     @State private var observer: Any?
@@ -84,6 +88,7 @@ struct ClipPopup: View {
                 .disabled(preparing)
             }
             .padding(.top, 12)
+            if let footer { footer }
             Text("Swipe down or tap outside to close")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity).padding(.top, 8)
@@ -125,6 +130,24 @@ struct ClipPopup: View {
                 if hasOlder { glass("chevron.right", "Older alert", size: 32) { move(1) } }
             }
             .padding(.horizontal, 8)
+            if let backToLive {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Button(action: backToLive) {
+                            HStack(spacing: 6) {
+                                Circle().fill(.white).frame(width: 7, height: 7)
+                                Text("Back to live").font(.system(size: 12.5, weight: .bold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .background(Color(red: 0.09, green: 0.64, blue: 0.29), in: Capsule())
+                        }
+                    }
+                }
+                .padding(10)
+            }
         }
         .frame(height: ratio < 1 ? 330 : 230)
         .clipShape(RoundedRectangle(cornerRadius: 16))
