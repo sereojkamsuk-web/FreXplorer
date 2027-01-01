@@ -13,6 +13,10 @@ struct CamerasView: View {
     @AppStorage("gridVideo") private var gridVideo = false
     @AppStorage("group") private var group = ""
     @State private var gridWidth: CGFloat = 0
+    /// A Recent alerts picture playing in the same pop-up as Review (2.64).
+    @State private var popup: ReviewItem?
+    /// The alerts the pop-up's arrows step through: the Recent alerts row as it was when it opened.
+    @State private var popupList: [ReviewItem] = []
 
     private let gap: CGFloat = 10       // between the two columns
     private let rowGap: CGFloat = 14    // between tiles in a column
@@ -88,6 +92,33 @@ struct CamerasView: View {
                     try? await Task.sleep(for: .seconds(socket.linked ? 60 : 10))
                 }
             }
+        }
+        .overlay {
+            if let item = popup, let index = popupList.firstIndex(where: { $0.id == item.id }) {
+                ClipPopup(item: item, hasNewer: index > 0, hasOlder: index < popupList.count - 1,
+                          close: { withAnimation(.easeOut(duration: 0.2)) { popup = nil } },
+                          move: { step in
+                              let next = index + step
+                              if popupList.indices.contains(next) { open(popupList[next]) }
+                          },
+                          openInHistory: {
+                              popup = nil
+                              router.history(camera: item.camera, at: item.start_time - 3)
+                          })
+                .transition(.opacity)
+            }
+        }
+    }
+
+    /// Plays a Recent alerts picture in the pop-up and marks the alert seen, as Review does.
+    private func open(_ item: ReviewItem) {
+        if popup == nil { popupList = recentAlerts }
+        withAnimation(.easeOut(duration: 0.2)) { popup = item }
+        guard item.has_been_reviewed != true else { return }
+        Task {
+            try? await client.call("POST", "api/reviews/viewed", ["ids": [item.id], "reviewed": true])
+            if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].has_been_reviewed = true }
+            if let i = popupList.firstIndex(where: { $0.id == item.id }) { popupList[i].has_been_reviewed = true }
         }
     }
 
@@ -325,14 +356,16 @@ struct CamerasView: View {
         .buttonStyle(.plain)
     }
 
+    private var recentAlerts: [ReviewItem] { Array(items.filter { $0.isAlert && shown.contains($0.camera) }.prefix(10)) }
+
     @ViewBuilder private var recent: some View {
-        let alerts = Array(items.filter { $0.isAlert && shown.contains($0.camera) }.prefix(10))
+        let alerts = recentAlerts
         if !alerts.isEmpty {
             Text("RECENT ALERTS").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.muted)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(alerts) { item in
-                        NavigationLink { ReviewPlayer(item: item) } label: {
+                        Button { open(item) } label: {
                             Thumbnail(path: item.thumb_path, width: 112, height: 68)
                                 .overlay(alignment: .bottomLeading) {
                                     Text(clock(item.start_time, seconds: false))
